@@ -2,6 +2,8 @@
 # Author: Lee Klasinski | Copyright (c) 2026 Lee Klasinski. All Rights Reserved.
 
 from fastapi import APIRouter, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from database import DB_FILE_PATH, CatalogShelfRepository, initialize_database_hub
 
 
@@ -40,17 +42,38 @@ class PackForgeFacade:
             "rarity_market_values": price_coordinates,
         }
 
+    # Spoke 2: Add unopened booster packs to the player state using the max(1, qty) check-valve.
+    def purchase_pack_credits(self, player_id="DEFAULT_PLAYER", qty=1):
+        updated_state = self.catalog_repo.increment_player_packs(player_id, qty)
+        return {
+            "status": "PACK_PURCHASE_CONFIRMED",
+            "player_id": updated_state["player_id"],
+            "packs_added": max(1, qty),
+            "available_packs": updated_state["available_packs"],
+            "slot6_pity_counter": updated_state["slot6_pity_counter"],
+        }
+
 
 # UML Router Class: Keeps HTTP endpoint wiring separated from database and pack math.
 class PackAPIRouter:
     def __init__(self, pack_facade):
         self.router = APIRouter()
         self.pack_facade = pack_facade
+        self.router.add_api_route("/", self.redirect_root_to_docs, methods=["GET"], include_in_schema=False)
         self.router.add_api_route("/api/catalog", self.get_catalog, methods=["GET"])
+        self.router.add_api_route("/api/packs/buy", self.post_buy_packs, methods=["POST"])
+
+    # Redirect root Render URL directly into FastAPI Swagger UI (/docs) for instant browser testing.
+    def redirect_root_to_docs(self):
+        return RedirectResponse(url="/docs")
 
     # Delegate GET /api/catalog requests directly to PackForgeFacade.
     def get_catalog(self, player_id="DEFAULT_PLAYER"):
         return self.pack_facade.fetch_public_catalog(player_id)
+
+    # Delegate POST /api/packs/buy requests directly to PackForgeFacade.
+    def post_buy_packs(self, player_id="DEFAULT_PLAYER", qty=1):
+        return self.pack_facade.purchase_pack_credits(player_id, qty)
 
 
 app = FastAPI(
@@ -59,22 +82,32 @@ app = FastAPI(
     version="1.0.0",
 )
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 pack_facade = PackForgeFacade()
 pack_api_router = PackAPIRouter(pack_facade)
 app.include_router(pack_api_router.router)
 
 
-# Spoke 2: Quick local self-test when hitting Play in VS Code.
-def verify_catalog_endpoint():
-    payload = pack_api_router.get_catalog("DEFAULT_PLAYER")
-    shelf_names = list(payload["catalog_shelves"].keys())
-    price_total = len(payload["rarity_market_values"])
-    pack_count = payload["available_packs"]
+# Spoke 3: Local self-test verifying GET /api/catalog and POST /api/packs/buy when hitting Play.
+def verify_milestone_one_endpoints():
+    before_state = pack_api_router.get_catalog("DEFAULT_PLAYER")
+    before_packs = before_state["available_packs"]
+
+    after_buy = pack_api_router.post_buy_packs("DEFAULT_PLAYER", 1)
+    after_packs = after_buy["available_packs"]
+
     print(
-        f"T3 Part A Verification -> Shelves: {shelf_names} | "
-        f"Prices: {price_total} | Available Packs: {pack_count}"
+        f"T3 Part B Verification -> GET /api/catalog Packs Before: {before_packs} | "
+        f"POST /api/packs/buy Packs After: {after_packs}"
     )
 
 
 if __name__ == "__main__":
-    verify_catalog_endpoint()
+    verify_milestone_one_endpoints()
