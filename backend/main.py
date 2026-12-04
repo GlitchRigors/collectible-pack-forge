@@ -42,13 +42,14 @@ class PackForgeFacade:
             "rarity_market_values": price_coordinates,
         }
 
-    # Spoke 2: Add unopened booster packs to the player state using the max(1, qty) check-valve.
+    # Spoke 2: Convert URL query qty to int and add unopened packs using the max(1, qty) check-valve.
     def purchase_pack_credits(self, player_id="DEFAULT_PLAYER", qty=1):
-        updated_state = self.catalog_repo.increment_player_packs(player_id, qty)
+        safe_qty = max(1, int(qty))
+        updated_state = self.catalog_repo.increment_player_packs(player_id, safe_qty)
         return {
             "status": "PACK_PURCHASE_CONFIRMED",
             "player_id": updated_state["player_id"],
-            "packs_added": max(1, qty),
+            "packs_added": safe_qty,
             "available_packs": updated_state["available_packs"],
             "slot6_pity_counter": updated_state["slot6_pity_counter"],
         }
@@ -95,17 +96,17 @@ pack_api_router = PackAPIRouter(pack_facade)
 app.include_router(pack_api_router.router)
 
 
-# Spoke 3: Local self-test verifying GET /api/catalog and POST /api/packs/buy when hitting Play.
+# Spoke 3: Local self-test verifying GET /api/catalog and POST /api/packs/buy with string query input.
 def verify_milestone_one_endpoints():
     before_state = pack_api_router.get_catalog("DEFAULT_PLAYER")
     before_packs = before_state["available_packs"]
 
-    after_buy = pack_api_router.post_buy_packs("DEFAULT_PLAYER", 1)
+    after_buy = pack_api_router.post_buy_packs("DEFAULT_PLAYER", "1")
     after_packs = after_buy["available_packs"]
 
     print(
-        f"T3 Part B Verification -> GET /api/catalog Packs Before: {before_packs} | "
-        f"POST /api/packs/buy Packs After: {after_packs}"
+        f"T3 Browser Fix Verification -> Packs Before: {before_packs} | "
+        f"Packs After String '1' Buy: {after_packs}"
     )
 
 
