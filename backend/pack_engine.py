@@ -23,6 +23,13 @@ class SixSlotProbabilityRoller:
         # Allow pytest to inject a seeded RNG through the front door; default to cryptographic OS randomness
         self.crypto_rng = crypto_rng if crypto_rng is not None else secrets.SystemRandom()
 
+    # Keep signature Full-Art and Hologram chase gear out of standard Tiers 1-6 gear pulls.
+    def get_standard_gear_shelf(self, shelves):
+        return [
+            item for item in shelves["SERIES_GEAR"]
+            if item["has_full_art"] == 0 and item["has_hologram"] == 0
+        ]
+
     # Stamp a single rolled card into a clean data cartridge with clamped skill columns and shelf price.
     def build_card_cartridge(self, slot_number, item_record, rarity_tier, chase_variant, prices):
         card_id = item_record["card_id"]
@@ -46,7 +53,7 @@ class SixSlotProbabilityRoller:
             "image_key": item_record["image_key"],
         }
 
-    # T4 Forward Roll Spoke: Pull 1 guaranteed Resource (Slot 1) and 3 unique Series Gear cards (Slots 2-4).
+    # T4 Forward Roll Spoke: Pull 1 guaranteed Resource (Slot 1) and 3 unique standard Gear cards (Slots 2-4).
     def pull_forward_slots_one_to_four(self, shelves, prices):
         # Stage 1: Slot 1 always pulls from the Resource shelf (Chunk, Case, or Crate) across Tiers 1-6
         resource_item = self.crypto_rng.choice(shelves["RESOURCE"])
@@ -55,8 +62,9 @@ class SixSlotProbabilityRoller:
             self.build_card_cartridge(1, resource_item, slot_one_tier, "NONE", prices)
         ]
 
-        # Stage 2: Sample 3 distinct Series Gear items in one pass (zero while-loops or duplicate IDs)
-        unique_gear_items = self.crypto_rng.sample(shelves["SERIES_GEAR"], k=3)
+        # Stage 2: Sample 3 distinct non-chase Series Gear items in one pass (zero while-loops or chase leaks)
+        standard_gear_shelf = self.get_standard_gear_shelf(shelves)
+        unique_gear_items = self.crypto_rng.sample(standard_gear_shelf, k=3)
         for slot_number, gear_item in enumerate(unique_gear_items, start=2):
             gear_tier = self.crypto_rng.choices(FORWARD_TIER_SHELF, weights=FORWARD_WEIGHT_SHELF, k=1)[0]
             pack_cards.append(
@@ -66,7 +74,8 @@ class SixSlotProbabilityRoller:
         return pack_cards
 
 
-# Local T4 Verification Spoke: Prove Slot 1 pulls a Resource and Slots 2-4 pull 3 unique Gear IDs.
+# Local T4 Verification Spoke: Prove Slot 1 pulls a Resource, Slots 2-4 pull 3 unique standard Gear IDs,
+# and signature Chase items (like Severance) never leak into normal rolls across 50 test runs.
 def verify_t4_forward_spoke():
     from database import CatalogShelfRepository, initialize_database_hub
 
@@ -76,12 +85,22 @@ def verify_t4_forward_spoke():
     prices = shelf_repo.load_rarity_price_table()
 
     roller = SixSlotProbabilityRoller()
+    chase_ids = {
+        item["card_id"] for item in shelves["SERIES_GEAR"]
+        if item["has_full_art"] == 1 or item["has_hologram"] == 1
+    }
+    chase_leak_count = 0
+    for _ in range(50):
+        sample_pull = roller.pull_forward_slots_one_to_four(shelves, prices)
+        if any(card["card_id"] in chase_ids for card in sample_pull):
+            chase_leak_count += 1
+
     slots_one_to_four = roller.pull_forward_slots_one_to_four(shelves, prices)
     gear_ids = [card["card_id"] for card in slots_one_to_four[1:]]
 
     print(
-        f"T4 Verification -> Slot 1 Category: {slots_one_to_four[0]['pool_category']} | "
-        f"Unique Gear Count: {len(set(gear_ids))}/3"
+        f"T4B Verification -> Slot 1 Category: {slots_one_to_four[0]['pool_category']} | "
+        f"Unique Gear: {len(set(gear_ids))}/3 | Chase Leaks Across 50 Runs: {chase_leak_count}"
     )
     for card in slots_one_to_four:
         print(

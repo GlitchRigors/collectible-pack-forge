@@ -6,7 +6,7 @@ import sqlite3
 
 DB_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pack_forge.db")
 
-# Pre-sorted Series-1 catalog seed tuples:
+# Pre-sorted Series-1 catalog seed tuples (21 items: 8 standard gear, 5 signature chase gear, 2 chase chars, 3 resources, 3 store):
 # (card_id, item_name, pool_category, gear_subtype, has_full_art, has_hologram, innate_trait_count, image_key)
 SERIES_ONE_CATALOG_SEED = [
     ("RES-01", "Titanium Alloy Chunk", "RESOURCE", "CHUNK", 0, 0, 0, "res_titanium_chunk"),
@@ -22,6 +22,9 @@ SERIES_ONE_CATALOG_SEED = [
     ("GEAR-08", "Tactical Recon Hound", "SERIES_GEAR", "FAMILIAR", 1, 1, 2, "gear_recon_hound"),
     ("GEAR-09", "Obsidian Sentinel Drake", "SERIES_GEAR", "FAMILIAR", 1, 1, 2, "gear_sentinel_drake"),
     ("GEAR-10", "Ironclad Ballistic Greaves", "SERIES_GEAR", "ARMOR", 0, 0, 1, "gear_ballistic_greaves"),
+    ("GEAR-11", "Vibro Sword", "SERIES_GEAR", "WEAPON", 0, 0, 1, "gear_vibro_sword"),
+    ("GEAR-12", "Ballistic Pulse Sidearm", "SERIES_GEAR", "WEAPON", 0, 0, 1, "gear_pulse_sidearm"),
+    ("GEAR-13", "Field Recon Drone", "SERIES_GEAR", "FAMILIAR", 0, 0, 1, "gear_recon_drone"),
     ("CHASE-01", "Valen - Sovereign Vanguard", "CHASE_CHARACTER", "CHARACTER", 1, 1, 2, "chase_valen_vanguard"),
     ("CHASE-02", "Astrid - Shieldmaiden of the Rift", "CHASE_CHARACTER", "CHARACTER", 1, 1, 2, "chase_astrid_shieldmaiden"),
     ("STORE-01", "Blank Character Cartridge", "STORE_ITEM", "CONSUMABLE", 0, 0, 0, "store_blank_cartridge"),
@@ -91,7 +94,7 @@ def initialize_database_hub(db_path=DB_FILE_PATH):
     # Step 2: Build the 4 relational tables (catalog, rarity prices, player state, account vault)
     create_four_relational_tables(db_connection)
 
-    # Step 3: Populate the 18 Series-1 items, rarity USD price coordinates, and default player state
+    # Step 3: Populate the 21 Series-1 items, valid price coordinates, and default player state
     seed_series_one_shelves(db_connection)
 
     # Step 4: Save schema and seed changes and return the active database connection
@@ -113,12 +116,16 @@ def create_four_relational_tables(db_connection):
     db_connection.execute("PRAGMA foreign_keys = 1;")
 
 
-# Spoke 3: Build all 94 (card_id, rarity_tier, chase_variant, market_value) rows from the coordinate shelves.
+# Spoke 3: Build valid (card_id, rarity_tier, chase_variant, market_value) rows.
+# Signature chase items (has_full_art or has_hologram) skip base Tiers 1-6 so they never exist as Commons.
 def build_price_coordinate_rows():
     price_rows = []
     for card_id, _, pool_category, _, has_full_art, has_hologram, _, _ in SERIES_ONE_CATALOG_SEED:
-        for rarity_tier, usd_price in BASE_TIER_SHELVES[pool_category]:
-            price_rows.append((card_id, rarity_tier, "NONE", usd_price))
+        is_chase_exclusive = (has_full_art == 1 or has_hologram == 1)
+
+        if not is_chase_exclusive:
+            for rarity_tier, usd_price in BASE_TIER_SHELVES[pool_category]:
+                price_rows.append((card_id, rarity_tier, "NONE", usd_price))
 
         if card_id in STORE_PRICE_SHELF:
             price_rows.append((card_id, 0, "NONE", STORE_PRICE_SHELF[card_id]))
@@ -129,11 +136,20 @@ def build_price_coordinate_rows():
     return price_rows
 
 
-# Spoke 4: Seed the 18 Series-1 items, 94 price coordinates, and default player state with INSERT OR IGNORE.
+# Spoke 4: Seed the 21 Series-1 items, clean any base-tier rows off chase items, and seed prices.
 def seed_series_one_shelves(db_connection):
     db_connection.executemany(
         "INSERT OR IGNORE INTO catalog_items VALUES (?, ?, ?, ?, ?, ?, ?, ?);",
         SERIES_ONE_CATALOG_SEED,
+    )
+    db_connection.execute(
+        """
+        DELETE FROM rarity_market_values
+        WHERE chase_variant = 'NONE'
+          AND card_id IN (
+              SELECT card_id FROM catalog_items WHERE has_full_art = 1 OR has_hologram = 1
+          );
+        """
     )
     db_connection.executemany(
         "INSERT OR IGNORE INTO rarity_market_values VALUES (?, ?, ?, ?);",
@@ -149,7 +165,7 @@ class CatalogShelfRepository:
     def __init__(self, db_path=DB_FILE_PATH):
         self.db_path = db_path
 
-    # Group the 18 seeded catalog items into 4 pre-sorted coordinate shelves by pool_category.
+    # Group the seeded catalog items into 4 pre-sorted coordinate shelves by pool_category.
     def load_catalog_shelves(self):
         with open_sqlite_connection(self.db_path) as db_connection:
             catalog_rows = db_connection.execute(
