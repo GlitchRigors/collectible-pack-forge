@@ -1,20 +1,28 @@
 # Collectible Pack Forge - FastAPI Server & PackForgeFacade Hub (backend/main.py)
 # Author: Lee Klasinski | Copyright (c) 2026 Lee Klasinski. All Rights Reserved.
+# Architecture: Fractal-State Architecture (U.S. Patent Pending, Provisional App. No. 64/213,742)
 
+import os
+import tempfile
+from typing import Optional
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from database import DB_FILE_PATH, CatalogShelfRepository, initialize_database_hub
+from pack_engine import AccountVaultMinter, SixSlotProbabilityRoller, ValueFloorCheckValve
 
 
-# Master Hub Facade: Coordinates SQLite catalog shelves, price tables, and player pack state.
+# Master Hub Facade: Coordinates SQLite catalog shelves, 6-slot rolls, $5.00 check-valve, and CPF vault minting.
 class PackForgeFacade:
     def __init__(self, db_path=DB_FILE_PATH):
-        # Step 1: Ensure the 4 SQLite tables and 18 Series-1 items exist on cold start
+        # Step 1: Ensure the 4 SQLite tables and 21 Series-1 items exist on cold start
         initialize_database_hub(db_path).close()
 
-        # Step 2: Connect the data access repository and lock the $5.00 pack value floor target
+        # Step 2: Wire the 4 isolated spoke engines and lock the $5.00 pack value floor target
         self.catalog_repo = CatalogShelfRepository(db_path)
+        self.probability_roller = SixSlotProbabilityRoller()
+        self.floor_check_valve = ValueFloorCheckValve(minimum_pack_floor=5.00)
+        self.vault_minter = AccountVaultMinter(db_path=db_path)
         self.default_floor_target = 5.00
 
     # Spoke 1: Assemble the Series-1 catalog shelves, rarity price list, and player pack count.
@@ -54,8 +62,89 @@ class PackForgeFacade:
             "slot6_pity_counter": updated_state["slot6_pity_counter"],
         }
 
+    # Zero-branch fallback cartridge when a player tries to open a pack with 0 credits left.
+    def return_empty_pack_notice(self, player_state, floor_target):
+        return {
+            "status": "NO_PACKS_AVAILABLE",
+            "player_id": player_state["player_id"],
+            "pack_batch_id": None,
+            "floor_target": floor_target,
+            "raw_pack_value": 0.0,
+            "floor_deficit_applied": 0.0,
+            "final_pack_value": 0.0,
+            "available_packs": player_state["available_packs"],
+            "slot6_pity_counter": player_state["slot6_pity_counter"],
+            "minted_cards": [],
+        }
 
-# UML Router Class: Keeps HTTP endpoint wiring separated from database and pack math.
+    # Straight 4-stage pack opening pipe: Roll Slots 1-6 -> Check-Valve Deficit -> Floor Shift -> CPF Mint.
+    def run_six_slot_pack_pipeline(self, player_state, floor_target):
+        # Stage 1: Pull pre-sorted catalog shelves and rarity price coordinates from SQLite
+        player_id = player_state["player_id"]
+        shelves = self.catalog_repo.load_catalog_shelves()
+        prices = self.catalog_repo.load_rarity_price_table()
+
+        # Stage 2: Resolve Slots 1-4 forward, Slot 5 reverse, and Slot 6 reverse with 10-pack pity
+        pack_cards = self.probability_roller.pull_forward_slots_one_to_four(shelves, prices)
+        pack_cards.append(self.probability_roller.resolve_slot_five_reverse(shelves, prices, pack_cards))
+        slot_six_card, next_pity = self.probability_roller.resolve_slot_six_reverse(
+            player_state, shelves, prices, pack_cards
+        )
+        pack_cards.append(slot_six_card)
+
+        # Stage 3: Measure $5.00 floor check-valve deficit and upgrade highest eligible gear in one pass
+        raw_pack_value = round(sum(card["market_value"] for card in pack_cards), 2)
+        self.floor_check_valve.minimum_pack_floor = floor_target
+        floor_deficit = self.floor_check_valve.calculate_floor_deficit(pack_cards)
+        final_pack = self.floor_check_valve.shift_pack_to_value_floor(pack_cards, floor_deficit, prices)
+        final_pack_value = round(sum(card["market_value"] for card in final_pack), 2)
+
+        # Stage 4: Commit 6 unique CPF serial rows to account_vault and return the minted pack summary
+        minted_cards = self.vault_minter.mint_pack_to_account_vault(player_id, final_pack, next_pity)
+        updated_state = self.catalog_repo.get_player_state(player_id)
+        return {
+            "status": "PACK_OPENED_AND_MINTED",
+            "player_id": player_id,
+            "pack_batch_id": minted_cards[0]["pack_batch_id"],
+            "floor_target": floor_target,
+            "raw_pack_value": raw_pack_value,
+            "floor_deficit_applied": floor_deficit,
+            "final_pack_value": final_pack_value,
+            "available_packs": updated_state["available_packs"],
+            "slot6_pity_counter": updated_state["slot6_pity_counter"],
+            "minted_cards": minted_cards,
+        }
+
+    # Spoke 3: Route pack opening through a 2-slot dispatch shelf (0 = empty balance, 1 = active credit).
+    def open_booster_pack_hub(self, player_id="DEFAULT_PLAYER", floor_target=5.00):
+        player_state = self.catalog_repo.get_player_state(player_id)
+        has_pack_credit = int(player_state["available_packs"] > 0)
+        open_dispatch_shelf = (
+            self.return_empty_pack_notice,
+            self.run_six_slot_pack_pipeline,
+        )
+        return open_dispatch_shelf[has_pack_credit](player_state, float(floor_target))
+
+    # Spoke 4: Return the player's minted CPF card ledger with optional rarity and category filters.
+    def fetch_player_vault(self, player_id="DEFAULT_PLAYER", rarity_tier=None, pool_category=None):
+        vault_cards = self.catalog_repo.load_account_vault(player_id, rarity_tier, pool_category)
+        player_state = self.catalog_repo.get_player_state(player_id)
+        total_vault_value = round(sum(card["locked_market_value"] for card in vault_cards), 2)
+        return {
+            "player_id": player_state["player_id"],
+            "available_packs": player_state["available_packs"],
+            "slot6_pity_counter": player_state["slot6_pity_counter"],
+            "active_filters": {
+                "rarity_tier": rarity_tier,
+                "pool_category": pool_category,
+            },
+            "total_minted_cards": len(vault_cards),
+            "total_vault_value": total_vault_value,
+            "vault_cards": vault_cards,
+        }
+
+
+# UML Router Class: Keeps HTTP endpoint wiring separated from database, probability, and minting math.
 class PackAPIRouter:
     def __init__(self, pack_facade):
         self.router = APIRouter()
@@ -63,6 +152,8 @@ class PackAPIRouter:
         self.router.add_api_route("/", self.redirect_root_to_docs, methods=["GET"], include_in_schema=False)
         self.router.add_api_route("/api/catalog", self.get_catalog, methods=["GET"])
         self.router.add_api_route("/api/packs/buy", self.post_buy_packs, methods=["POST"])
+        self.router.add_api_route("/api/packs/open", self.post_open_pack, methods=["POST"])
+        self.router.add_api_route("/api/vault", self.get_account_vault, methods=["GET"])
 
     # Redirect root Render URL directly into FastAPI Swagger UI (/docs) for instant browser testing.
     def redirect_root_to_docs(self):
@@ -76,11 +167,24 @@ class PackAPIRouter:
     def post_buy_packs(self, player_id="DEFAULT_PLAYER", qty=1):
         return self.pack_facade.purchase_pack_credits(player_id, qty)
 
+    # Delegate POST /api/packs/open requests directly to PackForgeFacade.
+    def post_open_pack(self, player_id="DEFAULT_PLAYER"):
+        return self.pack_facade.open_booster_pack_hub(player_id)
+
+    # Delegate GET /api/vault ledger queries with optional filter parameters to PackForgeFacade.
+    def get_account_vault(
+        self,
+        player_id="DEFAULT_PLAYER",
+        rarity_tier: Optional[int] = None,
+        pool_category: Optional[str] = None,
+    ):
+        return self.pack_facade.fetch_player_vault(player_id, rarity_tier, pool_category)
+
 
 app = FastAPI(
     title="Collectible Pack Forge API",
     description="Server-Side 6-Card Booster Pack Probability, Valuation & Minting Engine",
-    version="1.0.0",
+    version="2.0.0",
 )
 
 app.add_middleware(
@@ -96,19 +200,28 @@ pack_api_router = PackAPIRouter(pack_facade)
 app.include_router(pack_api_router.router)
 
 
-# Spoke 3: Local self-test verifying GET /api/catalog and POST /api/packs/buy with string query input.
-def verify_milestone_one_endpoints():
-    before_state = pack_api_router.get_catalog("DEFAULT_PLAYER")
-    before_packs = before_state["available_packs"]
+# Local T7 Endpoint Verification Spoke: Test 3 pack opens, 0-pack guard, and filtered vault queries.
+def verify_milestone_two_endpoints():
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_db = os.path.join(temp_dir, "test_main_forge.db")
+        test_facade = PackForgeFacade(db_path=temp_db)
+        test_router = PackAPIRouter(test_facade)
 
-    after_buy = pack_api_router.post_buy_packs("DEFAULT_PLAYER", "1")
-    after_packs = after_buy["available_packs"]
+        opened_results = [test_router.post_open_pack("DEFAULT_PLAYER") for _ in range(3)]
+        empty_attempt = test_router.post_open_pack("DEFAULT_PLAYER")
+        full_vault = test_router.get_account_vault("DEFAULT_PLAYER")
+        gear_only_vault = test_router.get_account_vault("DEFAULT_PLAYER", pool_category="SERIES_GEAR")
+        min_pack_val = min(result["final_pack_value"] for result in opened_results)
 
-    print(
-        f"T3 Browser Fix Verification -> Packs Before: {before_packs} | "
-        f"Packs After String '1' Buy: {after_packs}"
-    )
+        print(
+            f"T7 API Hub Verification -> 3 Packs Opened (Lowest Pack: ${min_pack_val:.2f}) | "
+            f"4th Empty Call Status: {empty_attempt['status']}"
+        )
+        print(
+            f"T7 Vault Ledger -> Total Minted CPF Cards: {full_vault['total_minted_cards']} "
+            f"(${full_vault['total_vault_value']:.2f}) | Filtered Gear Rows: {gear_only_vault['total_minted_cards']}"
+        )
 
 
 if __name__ == "__main__":
-    verify_milestone_one_endpoints()
+    verify_milestone_two_endpoints()
