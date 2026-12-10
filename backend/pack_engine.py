@@ -24,6 +24,15 @@ SLOT_FIVE_WEIGHT_SHELF = (55, 28, 12, 5)
 STORE_FIXED_TIER_SHELF = (0,)
 STORE_FIXED_WEIGHT_SHELF = (100,)
 
+# Slot 6 coordinate shelves: Row 0 = Exotic Purple+ Gear (Tiers 4-6); Row 1 = 10% Store; Row 2 = 1% Chase
+SLOT_SIX_CHASE_GATE = 0.01
+SLOT_SIX_STORE_GATE = 0.10
+SLOT_SIX_TIER_SHELF = (4, 5, 6)
+SLOT_SIX_WEIGHT_SHELF = (65, 25, 10)
+CHASE_VARIANT_WEIGHTS = (80, 20)
+CHASE_FIXED_TIER = 6
+PITY_CAP_THRESHOLD = 9
+
 
 # UML Probability Spoke Class: Resolves Slots 1-6 using pure coordinate shelves, set math, and check-valves.
 class SixSlotProbabilityRoller:
@@ -38,6 +47,18 @@ class SixSlotProbabilityRoller:
             chase_flag = max(item["has_full_art"], item["has_hologram"])
             gear_buckets[chase_flag][item["card_id"]] = item
         return gear_buckets[0]
+
+    # Sort chase-eligible gear and anthology characters onto FULL_ART (80%) and HOLOGRAM (20%) shelves.
+    def get_chase_variant_shelves(self, shelves):
+        full_art_buckets = ([], [])
+        hologram_buckets = ([], [])
+        for item in shelves["SERIES_GEAR"] + shelves["CHASE_CHARACTER"]:
+            full_art_buckets[item["has_full_art"]].append(item)
+            hologram_buckets[item["has_hologram"]].append(item)
+        return (
+            (full_art_buckets[1], "FULL_ART"),
+            (hologram_buckets[1], "HOLOGRAM"),
+        )
 
     # Stamp a single rolled card into a clean data cartridge with clamped skill columns and shelf price.
     def build_card_cartridge(self, slot_number, item_record, rarity_tier, chase_variant, prices):
@@ -103,9 +124,45 @@ class SixSlotProbabilityRoller:
         picked_tier = self.crypto_rng.choices(tier_shelf, weights=weight_shelf, k=1)[0]
         return self.build_card_cartridge(5, picked_item, picked_tier, "NONE", prices)
 
+    # T6 Zero-Branch Reverse Spoke: Resolve 1% Chase (80/20 FA/Holo), 10% Store, Exotic+ Gear, and Pack-10 Pity.
+    def resolve_slot_six_reverse(self, player_state, shelves, prices, pack):
+        # Stage 1: Prepare Gate 1 Chase candidate (80% FULL_ART / 20% HOLOGRAM locked at Tier 6 Onyx)
+        chase_shelves = self.get_chase_variant_shelves(shelves)
+        chase_shelf, chase_variant_tag = self.crypto_rng.choices(
+            chase_shelves, weights=CHASE_VARIANT_WEIGHTS, k=1
+        )[0]
+        chase_candidate = (self.crypto_rng.choice(chase_shelf), CHASE_FIXED_TIER, chase_variant_tag)
 
-# Local T4 + T5 Verification Spoke: Stress-test 100 runs with zero conditional branching.
-def verify_t5_slot_five_spoke():
+        # Stage 2: Prepare Gate 2 stackable Store candidate (fixed USD price at Tier 0)
+        store_candidate = (self.crypto_rng.choice(shelves["STORE_ITEM"]), 0, "NONE")
+
+        # Stage 3: Prepare Gate 3 unique Exotic Purple+ Gear candidate with Pack-10 Onyx pity check-valve
+        standard_gear_map = self.get_standard_gear_map(shelves)
+        used_card_ids = {card["card_id"] for card in pack}
+        remaining_gear_ids = sorted(standard_gear_map.keys() - used_card_ids)
+        available_gear_shelf = [standard_gear_map[card_id] for card_id in remaining_gear_ids]
+
+        current_pity = player_state["slot6_pity_counter"]
+        natural_gear_tier = self.crypto_rng.choices(SLOT_SIX_TIER_SHELF, weights=SLOT_SIX_WEIGHT_SHELF, k=1)[0]
+        pity_override_tier = CHASE_FIXED_TIER * int(current_pity >= PITY_CAP_THRESHOLD)
+        clamped_gear_tier = max(natural_gear_tier, pity_override_tier)
+        gear_candidate = (self.crypto_rng.choice(available_gear_shelf), clamped_gear_tier, "NONE")
+
+        # Stage 4: Priority check-valve max(chase*2, store) selects Row 2, Row 1, or Row 0 and updates pity
+        slot_six_routes = (gear_candidate, store_candidate, chase_candidate)
+        hit_chase_gate = int(self.crypto_rng.random() < SLOT_SIX_CHASE_GATE)
+        hit_store_gate = int(self.crypto_rng.random() < SLOT_SIX_STORE_GATE)
+        route_index = max(hit_chase_gate * 2, hit_store_gate)
+
+        picked_item, picked_tier, picked_variant = slot_six_routes[route_index]
+        keep_building_pity = int((route_index == 0) and (picked_tier < CHASE_FIXED_TIER))
+        next_pity_counter = (current_pity + 1) * keep_building_pity
+        slot_six_card = self.build_card_cartridge(6, picked_item, picked_tier, picked_variant, prices)
+        return slot_six_card, next_pity_counter
+
+
+# Local T4 + T5 + T6 Verification Spoke: Stress-test 500 full 6-card packs and Pack-10 pity clamp.
+def verify_t6_slot_six_spoke():
     from database import CatalogShelfRepository, initialize_database_hub
 
     initialize_database_hub().close()
@@ -117,43 +174,60 @@ def verify_t5_slot_five_spoke():
     gear_buckets = (set(), set())
     for item in shelves["SERIES_GEAR"]:
         gear_buckets[max(item["has_full_art"], item["has_hologram"])].add(item["card_id"])
-    chase_ids = gear_buckets[1]
+    standard_ids = gear_buckets[0]
 
+    sim_state = {"player_id": "DEFAULT_PLAYER", "slot6_pity_counter": 0}
+    chase_hits = 0
     store_hits = 0
     low_tier_leaks = 0
     duplicate_leaks = 0
-    chase_leaks = 0
+    pity_overflow_leaks = 0
     sample_pack = []
 
-    for _ in range(100):
+    for _ in range(500):
         pack = roller.pull_forward_slots_one_to_four(shelves, prices)
-        slot_five_card = roller.resolve_slot_five_reverse(shelves, prices, pack)
-        pack.append(slot_five_card)
+        pack.append(roller.resolve_slot_five_reverse(shelves, prices, pack))
+        slot_six_card, next_pity = roller.resolve_slot_six_reverse(sim_state, shelves, prices, pack)
+        pack.append(slot_six_card)
+        sim_state["slot6_pity_counter"] = next_pity
         sample_pack = pack
 
-        is_store = slot_five_card["pool_category"] == "STORE_ITEM"
+        is_chase = slot_six_card["chase_variant"] != "NONE"
+        is_store = slot_six_card["pool_category"] == "STORE_ITEM"
+        is_standard_gear = (not is_chase) and (not is_store)
+
+        chase_hits += int(is_chase)
         store_hits += int(is_store)
-        low_tier_leaks += int((not is_store) and (slot_five_card["rarity_tier"] < 3))
+        low_tier_leaks += int(is_standard_gear and (slot_six_card["rarity_tier"] < 4))
+        pity_overflow_leaks += int(next_pity > PITY_CAP_THRESHOLD)
 
-        category_buckets = ([], [])
+        pulled_standard_buckets = ([], [])
         for card in pack:
-            category_buckets[int(card["pool_category"] == "SERIES_GEAR")].append(card["card_id"])
-        gear_ids = category_buckets[1]
+            pulled_standard_buckets[int(card["card_id"] in standard_ids)].append(card["card_id"])
+        pulled_standard_gear = pulled_standard_buckets[1]
+        duplicate_leaks += int(len(pulled_standard_gear) != len(set(pulled_standard_gear)))
 
-        duplicate_leaks += int(len(gear_ids) != len(set(gear_ids)))
-        chase_leaks += int(len(set(gear_ids) & chase_ids) > 0)
+    pack_ten_leaks = 0
+    for _ in range(25):
+        pity_nine_state = {"player_id": "DEFAULT_PLAYER", "slot6_pity_counter": 9}
+        base_five = roller.pull_forward_slots_one_to_four(shelves, prices)
+        base_five.append(roller.resolve_slot_five_reverse(shelves, prices, base_five))
+        pity_card, reset_pity = roller.resolve_slot_six_reverse(pity_nine_state, shelves, prices, base_five)
+        valid_pack_ten = (pity_card["rarity_tier"] == 6) or (pity_card["pool_category"] == "STORE_ITEM")
+        pack_ten_leaks += int((not valid_pack_ten) or (reset_pity != 0))
 
     print(
-        f"T5 Zero-Branch FSP Verification (100 Runs) -> Store Hits: {store_hits}/100 | "
-        f"White/Green Leaks: {low_tier_leaks} | Duplicate Leaks: {duplicate_leaks} | Chase Leaks: {chase_leaks}"
+        f"T6 Zero-Branch FSP Verification (500 Packs) -> Chase Hits: {chase_hits} | Store Hits: {store_hits} | "
+        f"Below-Purple Leaks: {low_tier_leaks} | Duplicate Leaks: {duplicate_leaks} | "
+        f"Pity Overflows: {pity_overflow_leaks} | Pack-10 Pity Leaks: {pack_ten_leaks}"
     )
     for card in sample_pack:
         print(
             f"  Slot {card['slot_number']}: {card['card_id']} ({card['item_name']}) | "
-            f"Tier {card['rarity_tier']} {card['rarity_label']} | "
+            f"Tier {card['rarity_tier']} {card['rarity_label']} [{card['chase_variant']}] | "
             f"Skill Cols: {card['unlocked_skill_columns']} | ${card['market_value']:.2f}"
         )
 
 
 if __name__ == "__main__":
-    verify_t5_slot_five_spoke()
+    verify_t6_slot_six_spoke()
