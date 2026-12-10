@@ -216,6 +216,37 @@ class CatalogShelfRepository:
             db_connection.commit()
         return self.get_player_state(player_id)
 
+    # Read minted CPF cards from account_vault with optional zero-branch SQL rarity and category filters.
+    def load_account_vault(self, player_id="DEFAULT_PLAYER", rarity_tier=None, pool_category=None):
+        with open_sqlite_connection(self.db_path) as db_connection:
+            vault_rows = db_connection.execute(
+                """
+                SELECT
+                    v.serial_number,
+                    v.player_id,
+                    v.pack_batch_id,
+                    v.card_id,
+                    c.item_name,
+                    c.pool_category,
+                    c.gear_subtype,
+                    v.rarity_tier,
+                    v.chase_variant,
+                    c.innate_trait_count,
+                    v.unlocked_skill_columns,
+                    v.locked_market_value,
+                    c.image_key,
+                    v.minted_at_utc
+                FROM account_vault v
+                JOIN catalog_items c ON v.card_id = c.card_id
+                WHERE v.player_id = ?
+                  AND (? IS NULL OR v.rarity_tier = ?)
+                  AND (? IS NULL OR c.pool_category = ?)
+                ORDER BY v.minted_at_utc DESC, v.rowid DESC;
+                """,
+                (player_id, rarity_tier, rarity_tier, pool_category, pool_category),
+            ).fetchall()
+        return [dict(row) for row in vault_rows]
+
 
 # Spoke 5: Verify T1 and T2 health by running cold-start twice to prove INSERT OR IGNORE idempotency.
 def verify_schema_health(db_path=DB_FILE_PATH):

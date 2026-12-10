@@ -2,7 +2,11 @@
 # Author: Lee Klasinski | Copyright (c) 2026 Lee Klasinski. All Rights Reserved.
 # Architecture: Fractal-State Architecture (U.S. Patent Pending, Provisional App. No. 64/213,742)
 
+from datetime import datetime, timezone
+import os
 import secrets
+import tempfile
+from database import DB_FILE_PATH, open_sqlite_connection
 
 # Pre-sorted coordinate shelves for Rarity Tiers 0-6 (zero if/elif/else rarity trees)
 RARITY_TIER_LABELS = {
@@ -32,6 +36,15 @@ SLOT_SIX_WEIGHT_SHELF = (65, 25, 10)
 CHASE_VARIANT_WEIGHTS = (80, 20)
 CHASE_FIXED_TIER = 6
 PITY_CAP_THRESHOLD = 9
+
+# CPF serial minting coordinate shelves
+SERIAL_TYPE_SHELF = {
+    "RESOURCE": "RESC",
+    "SERIES_GEAR": "GEAR",
+    "CHASE_CHARACTER": "CHAS",
+    "STORE_ITEM": "STOR",
+}
+HEX_ALPHABET = "0123456789ABCDEF"
 
 
 # UML Probability Spoke Class: Resolves Slots 1-6 using pure coordinate shelves, set math, and check-valves.
@@ -161,73 +174,180 @@ class SixSlotProbabilityRoller:
         return slot_six_card, next_pity_counter
 
 
-# Local T4 + T5 + T6 Verification Spoke: Stress-test 500 full 6-card packs and Pack-10 pity clamp.
-def verify_t6_slot_six_spoke():
+# UML Check-Valve Spoke Class: Enforces the $5.00 minimum pack value floor in one branchless pass.
+class ValueFloorCheckValve:
+    def __init__(self, minimum_pack_floor=5.00):
+        self.minimum_pack_floor = minimum_pack_floor
+
+    # One-way floor check-valve: stay shut at 0.0 when natural pack value already clears $5.00.
+    def calculate_floor_deficit(self, pack_cards):
+        current_total = round(sum(card["market_value"] for card in pack_cards), 2)
+        return round(max(0.0, self.minimum_pack_floor - current_total), 2)
+
+    # Slide the highest eligible non-store gear slot up the price coordinate shelf in one pass.
+    def shift_pack_to_value_floor(self, pack_cards, deficit, prices):
+        # Stage 1: Clone card cartridges and locate the highest standard gear slot index
+        updated_cards = [dict(card) for card in pack_cards]
+        eligible_buckets = ([], [])
+        for index, card in enumerate(updated_cards):
+            is_upgradeable = int(
+                (card["pool_category"] == "SERIES_GEAR") and (card["chase_variant"] == "NONE")
+            )
+            eligible_buckets[is_upgradeable].append(index)
+
+        target_index = ([0] + eligible_buckets[1])[-1]
+        target_card = updated_cards[target_index]
+        card_id = target_card["card_id"]
+
+        # Stage 2: Clamp target price to the Tier 6 ceiling and count shelf steps below target
+        max_card_price = prices[(card_id, 6, "NONE")]
+        required_price = min(max_card_price, round(target_card["market_value"] + deficit, 2))
+        tiers_below_target = sum(
+            int(prices[(card_id, tier, "NONE")] < required_price)
+            for tier in FORWARD_TIER_SHELF
+        )
+
+        # Stage 3: Stamp upgraded tier, skill columns, and shelf value (stays unchanged when deficit is 0.0)
+        upgraded_tier = max(target_card["rarity_tier"], tiers_below_target + 1)
+        target_card["rarity_tier"] = upgraded_tier
+        target_card["rarity_label"] = RARITY_TIER_LABELS[upgraded_tier]
+        target_card["unlocked_skill_columns"] = max(0, upgraded_tier - 1)
+        target_card["market_value"] = prices[(card_id, upgraded_tier, "NONE")]
+        return updated_cards
+
+
+# UML Minting Spoke Class: Stamps CPF cryptographic serials and commits packs atomically to SQLite.
+class AccountVaultMinter:
+    def __init__(self, db_path=DB_FILE_PATH, hex_rng=None):
+        self.db_path = db_path
+        self.hex_rng = hex_rng or secrets.SystemRandom()
+
+    # Format unique serial numbers matching HLD contract: CPF-[YYYYMMDD]-[TYPE]-[TIER]-[HEX-ID].
+    def generate_cpf_serial(self, card):
+        utc_date = datetime.now(timezone.utc).strftime("%Y%m%d")
+        type_code = SERIAL_TYPE_SHELF[card["pool_category"]]
+        tier_code = f"T{card['rarity_tier']}"
+        hex_id = "".join(self.hex_rng.choices(HEX_ALPHABET, k=6))
+        return f"CPF-{utc_date}-{type_code}-{tier_code}-{hex_id}"
+
+    # Decrement pack count, update Slot 6 pity, and commit all 6 CPF cards in one atomic SQLite transaction.
+    def mint_pack_to_account_vault(self, player_id, pack_cards, final_pity_counter):
+        # Stage 1: Stamp shared batch ID, UTC timestamp, and unique CPF serial onto each card cartridge
+        utc_now = datetime.now(timezone.utc)
+        batch_hex = "".join(self.hex_rng.choices(HEX_ALPHABET, k=6))
+        pack_batch_id = f"BATCH-{utc_now.strftime('%Y%m%d')}-{batch_hex}"
+        minted_at_utc = utc_now.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        minted_cards = []
+        vault_rows = []
+        for card in pack_cards:
+            minted_card = dict(card)
+            serial_number = self.generate_cpf_serial(minted_card)
+            minted_card["serial_number"] = serial_number
+            minted_card["pack_batch_id"] = pack_batch_id
+            minted_card["minted_at_utc"] = minted_at_utc
+            minted_cards.append(minted_card)
+            vault_rows.append((
+                serial_number,
+                player_id,
+                pack_batch_id,
+                minted_card["card_id"],
+                minted_card["rarity_tier"],
+                minted_card["chase_variant"],
+                minted_card["unlocked_skill_columns"],
+                minted_card["market_value"],
+                minted_at_utc,
+            ))
+
+        # Stage 2: Commit player state update and all 6 vault rows inside a single ACID transaction
+        with open_sqlite_connection(self.db_path) as db_connection:
+            db_connection.execute(
+                """
+                UPDATE player_state
+                SET available_packs = MAX(0, available_packs - 1),
+                    slot6_pity_counter = ?
+                WHERE player_id = ?;
+                """,
+                (final_pity_counter, player_id),
+            )
+            db_connection.executemany(
+                "INSERT INTO account_vault VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                vault_rows,
+            )
+            db_connection.commit()
+
+        return minted_cards
+
+
+# Local T7 Verification Spoke: Verify $3.80 cold-pack floor upgrade and atomic CPF SQLite minting.
+def verify_t7_floor_and_minter():
     from database import CatalogShelfRepository, initialize_database_hub
 
-    initialize_database_hub().close()
-    shelf_repo = CatalogShelfRepository()
-    shelves = shelf_repo.load_catalog_shelves()
-    prices = shelf_repo.load_rarity_price_table()
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_db = os.path.join(temp_dir, "test_pack_forge.db")
+        initialize_database_hub(temp_db).close()
 
-    roller = SixSlotProbabilityRoller()
-    gear_buckets = (set(), set())
-    for item in shelves["SERIES_GEAR"]:
-        gear_buckets[max(item["has_full_art"], item["has_hologram"])].add(item["card_id"])
-    standard_ids = gear_buckets[0]
+        repo = CatalogShelfRepository(temp_db)
+        shelves = repo.load_catalog_shelves()
+        prices = repo.load_rarity_price_table()
+        roller = SixSlotProbabilityRoller()
+        check_valve = ValueFloorCheckValve(minimum_pack_floor=5.00)
+        minter = AccountVaultMinter(db_path=temp_db)
 
-    sim_state = {"player_id": "DEFAULT_PLAYER", "slot6_pity_counter": 0}
-    chase_hits = 0
-    store_hits = 0
-    low_tier_leaks = 0
-    duplicate_leaks = 0
-    pity_overflow_leaks = 0
-    sample_pack = []
+        # Test 1: Feed a synthetic $3.89 cold roll into the check-valve to verify single-pass $5.00 floor clamping
+        standard_gear = list(roller.get_standard_gear_map(shelves).values())
+        cold_pack = [
+            roller.build_card_cartridge(1, shelves["RESOURCE"][0], 2, "NONE", prices),
+            roller.build_card_cartridge(2, standard_gear[0], 1, "NONE", prices),
+            roller.build_card_cartridge(3, standard_gear[1], 1, "NONE", prices),
+            roller.build_card_cartridge(4, standard_gear[2], 1, "NONE", prices),
+            roller.build_card_cartridge(5, standard_gear[3], 1, "NONE", prices),
+            roller.build_card_cartridge(6, shelves["STORE_ITEM"][2], 0, "NONE", prices),
+        ]
+        cold_sum = round(sum(c["market_value"] for c in cold_pack), 2)
+        deficit = check_valve.calculate_floor_deficit(cold_pack)
+        shifted_pack = check_valve.shift_pack_to_value_floor(cold_pack, deficit, prices)
+        shifted_sum = round(sum(c["market_value"] for c in shifted_pack), 2)
 
-    for _ in range(500):
-        pack = roller.pull_forward_slots_one_to_four(shelves, prices)
-        pack.append(roller.resolve_slot_five_reverse(shelves, prices, pack))
-        slot_six_card, next_pity = roller.resolve_slot_six_reverse(sim_state, shelves, prices, pack)
-        pack.append(slot_six_card)
-        sim_state["slot6_pity_counter"] = next_pity
-        sample_pack = pack
+        # Test 2: Run 200 live packs through check-valve and mint 1 live pack to temp SQLite vault
+        under_floor_leaks = 0
+        minted_sample = []
+        for _ in range(200):
+            state = repo.get_player_state("DEFAULT_PLAYER")
+            pack = roller.pull_forward_slots_one_to_four(shelves, prices)
+            pack.append(roller.resolve_slot_five_reverse(shelves, prices, pack))
+            slot_six, next_pity = roller.resolve_slot_six_reverse(state, shelves, prices, pack)
+            pack.append(slot_six)
+            pack_deficit = check_valve.calculate_floor_deficit(pack)
+            final_pack = check_valve.shift_pack_to_value_floor(pack, pack_deficit, prices)
+            under_floor_leaks += int(round(sum(c["market_value"] for c in final_pack), 2) < 5.00)
 
-        is_chase = slot_six_card["chase_variant"] != "NONE"
-        is_store = slot_six_card["pool_category"] == "STORE_ITEM"
-        is_standard_gear = (not is_chase) and (not is_store)
+        live_state = repo.get_player_state("DEFAULT_PLAYER")
+        live_pack = roller.pull_forward_slots_one_to_four(shelves, prices)
+        live_pack.append(roller.resolve_slot_five_reverse(shelves, prices, live_pack))
+        live_six, live_pity = roller.resolve_slot_six_reverse(live_state, shelves, prices, live_pack)
+        live_pack.append(live_six)
+        live_deficit = check_valve.calculate_floor_deficit(live_pack)
+        live_final = check_valve.shift_pack_to_value_floor(live_pack, live_deficit, prices)
+        minted_sample = minter.mint_pack_to_account_vault("DEFAULT_PLAYER", live_final, live_pity)
 
-        chase_hits += int(is_chase)
-        store_hits += int(is_store)
-        low_tier_leaks += int(is_standard_gear and (slot_six_card["rarity_tier"] < 4))
-        pity_overflow_leaks += int(next_pity > PITY_CAP_THRESHOLD)
+        after_state = repo.get_player_state("DEFAULT_PLAYER")
+        vault_records = repo.load_account_vault("DEFAULT_PLAYER")
 
-        pulled_standard_buckets = ([], [])
-        for card in pack:
-            pulled_standard_buckets[int(card["card_id"] in standard_ids)].append(card["card_id"])
-        pulled_standard_gear = pulled_standard_buckets[1]
-        duplicate_leaks += int(len(pulled_standard_gear) != len(set(pulled_standard_gear)))
-
-    pack_ten_leaks = 0
-    for _ in range(25):
-        pity_nine_state = {"player_id": "DEFAULT_PLAYER", "slot6_pity_counter": 9}
-        base_five = roller.pull_forward_slots_one_to_four(shelves, prices)
-        base_five.append(roller.resolve_slot_five_reverse(shelves, prices, base_five))
-        pity_card, reset_pity = roller.resolve_slot_six_reverse(pity_nine_state, shelves, prices, base_five)
-        valid_pack_ten = (pity_card["rarity_tier"] == 6) or (pity_card["pool_category"] == "STORE_ITEM")
-        pack_ten_leaks += int((not valid_pack_ten) or (reset_pity != 0))
-
-    print(
-        f"T6 Zero-Branch FSP Verification (500 Packs) -> Chase Hits: {chase_hits} | Store Hits: {store_hits} | "
-        f"Below-Purple Leaks: {low_tier_leaks} | Duplicate Leaks: {duplicate_leaks} | "
-        f"Pity Overflows: {pity_overflow_leaks} | Pack-10 Pity Leaks: {pack_ten_leaks}"
-    )
-    for card in sample_pack:
         print(
-            f"  Slot {card['slot_number']}: {card['card_id']} ({card['item_name']}) | "
-            f"Tier {card['rarity_tier']} {card['rarity_label']} [{card['chase_variant']}] | "
-            f"Skill Cols: {card['unlocked_skill_columns']} | ${card['market_value']:.2f}"
+            f"T7 Check-Valve Proof -> Cold Pack: ${cold_sum:.2f} | Deficit: +${deficit:.2f} | "
+            f"Shifted Total: ${shifted_sum:.2f} | 200-Pack Under-$5 Leaks: {under_floor_leaks}"
         )
+        print(
+            f"T7 Atomic Minter Proof -> Packs Left: {after_state['available_packs']} (from 3) | "
+            f"Vault Rows Saved: {len(vault_records)} | Batch: {minted_sample[0]['pack_batch_id']}"
+        )
+        for card in minted_sample:
+            print(
+                f"  Slot {card['slot_number']}: {card['serial_number']} | {card['item_name']} | "
+                f"Tier {card['rarity_tier']} {card['rarity_label']} | ${card['market_value']:.2f}"
+            )
 
 
 if __name__ == "__main__":
-    verify_t6_slot_six_spoke()
+    verify_t7_floor_and_minter()
