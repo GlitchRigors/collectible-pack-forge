@@ -1,13 +1,19 @@
-# Collectible Pack Forge - Automated Unit & Integration Test Suite (backend/test_pack_forge.py)
+# Collectible Pack Forge - Automated Unit & Integration Test Suite (tests/test_pack_forge.py)
 # Author: Lee Klasinski | Copyright (c) 2026 Lee Klasinski. All Rights Reserved.
 # Architecture: Fractal-State Architecture (U.S. Patent Pending, Provisional App. No. 64/213,742)
 
 import os
 import re
+import sys
 import pytest
-from database import CatalogShelfRepository, initialize_database_hub
-from pack_engine import AccountVaultMinter, SixSlotProbabilityRoller, ValueFloorCheckValve
-from main import PackForgeFacade
+
+# Relative path bridge: Point tests/ directly at ../backend so tests stay outside shipped server code.
+BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "backend"))
+sys.path.insert(0, BACKEND_DIR)
+
+from database import CatalogShelfRepository, initialize_database_hub  # type: ignore
+from pack_engine import AccountVaultMinter, SixSlotProbabilityRoller, ValueFloorCheckValve  # type: ignore
+from main import PackForgeFacade  # type: ignore
 
 
 # Test Double (Stub): Deterministic dice tray that feeds exact pre-loaded floats with zero random drift.
