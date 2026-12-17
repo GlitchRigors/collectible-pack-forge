@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Collectible Pack Forge v1</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Permanent+Marker&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+    <!-- Main stage wrapper: data-* attributes switch active views in CSS without JS if/else blocks -->
+    <div id="forge-viewport" data-stage="IDLE" data-drawer="NONE" data-notice="0" data-boosted="0">
+
+        <!-- Top bar: Swagger shortcut, title plaque, pack counter, buy button, and Slot 6 pity meter -->
+        <header class="command-header">
+            <div class="header-left-cluster">
+                <a href="/docs" target="_blank" rel="noopener" class="swagger-pill" title="Open FastAPI Swagger Docs">
+                    <span class="status-dot"></span>
+                    <span>API /DOCS</span>
+                </a>
+                <div class="authority-tag">SERVER AUTHORITATIVE • $5.00 FLOOR</div>
+            </div>
+
+            <div class="title-plaque">
+                <span class="plaque-rivet left"></span>
+                <h1 class="plaque-heading">COLLECTIBLE PACK FORGE <span class="version-chip">v1</span></h1>
+                <span class="plaque-rivet right"></span>
+            </div>
+
+            <div class="header-right-cluster">
+                <div class="pack-balance-pill" id="pack-balance-pill">
+                    <img src="/static/assets/ui/foil_pack.png" alt="Booster Pack" class="pill-foil-icon" />
+                    <div class="pill-text-group">
+                        <span class="pill-label">PACKS</span>
+                        <span class="pill-count" id="available-packs-count">0</span>
+                    </div>
+                </div>
+
+                <button type="button" class="action-btn buy-pack-btn" id="buy-pack-btn">
+                    + BUY PACK
+                </button>
+
+                <div class="pity-module" title="Guaranteed Tier 6 Artifact Onyx on Pack 10">
+                    <div class="pity-top-row">
+                        <span class="pity-label">SLOT 6 PITY</span>
+                        <span class="pity-readout" id="pity-counter-text">0 / 10</span>
+                    </div>
+                    <div class="pity-track">
+                        <div class="pity-fill" id="pity-fill-bar"></div>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- Center holographic pedestal and bottom pack value summary -->
+        <main class="pedestal-stage">
+            <section class="stage-layer stage-idle" id="stage-idle">
+                <div class="holo-pack-cradle">
+                    <img
+                        src="/static/assets/ui/foil_pack.png"
+                        alt="Series-1 Booster Pack"
+                        class="floating-foil-pack"
+                        id="idle-foil-pack"
+                    />
+                </div>
+
+                <div class="pedestal-cta-stack">
+                    <button type="button" class="primary-forge-btn" id="open-pack-btn">
+                        OPEN BOOSTER PACK • $5.00 FLOOR
+                    </button>
+
+                    <div class="empty-pack-notice" id="empty-pack-notice">
+                        NO_PACKS_AVAILABLE - Click [+ BUY PACK] in the top bar to add pack credits.
+                    </div>
+                </div>
+            </section>
+
+            <footer class="valuation-telemetry-bar" id="valuation-bar">
+                <div class="telemetry-cell">
+                    <span class="telemetry-label">BATCH STATUS</span>
+                    <span class="telemetry-value" id="batch-id-text">READY ON PEDESTAL</span>
+                </div>
+                <div class="telemetry-divider"></div>
+                <div class="telemetry-cell">
+                    <span class="telemetry-label">RAW ROLL</span>
+                    <span class="telemetry-value" id="raw-value-text">$0.00</span>
+                </div>
+                <div class="telemetry-divider"></div>
+                <div class="telemetry-cell">
+                    <span class="telemetry-label">CHECK-VALVE BOOST</span>
+                    <span class="telemetry-value boost-accent" id="deficit-boost-text">+$0.00</span>
+                </div>
+                <div class="telemetry-divider"></div>
+                <div class="telemetry-cell">
+                    <span class="telemetry-label">FINAL PACK VALUE</span>
+                    <span class="telemetry-value final-accent" id="final-value-text">$0.00</span>
+                </div>
+            </footer>
+        </main>
+
+        <!-- Bottom-left slide-up drawer tabs for Current Pack and Minted Ledger -->
+        <aside class="elevator-dock" id="elevator-dock">
+            <button type="button" class="dock-tab-btn" id="tab-current-pack">
+                <span>CURRENT PACK (<span id="current-pack-count">0</span>/6)</span>
+                <span class="tab-chevron">▲</span>
+            </button>
+            <div class="dock-drawer-body" id="drawer-current-pack"></div>
+
+            <button type="button" class="dock-tab-btn" id="tab-minted-ledger">
+                <span>MINTED LEDGER (<span id="ledger-count-badge">0</span>)</span>
+                <span class="tab-chevron">▲</span>
+            </button>
+            <div class="dock-drawer-body" id="drawer-minted-ledger"></div>
+        </aside>
+
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>

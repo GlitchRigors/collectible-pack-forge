@@ -7,9 +7,15 @@ import tempfile
 from typing import Optional
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+import uvicorn
 from database import DB_FILE_PATH, CatalogShelfRepository, initialize_database_hub
 from pack_engine import AccountVaultMinter, SixSlotProbabilityRoller, ValueFloorCheckValve
+
+# Point /static and index.html to backend/static via relative paths so local runs and Render match
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
+INDEX_HTML_PATH = os.path.join(STATIC_DIR, "index.html")
 
 
 # Master Hub Facade: Coordinates SQLite catalog shelves, 6-slot rolls, $5.00 check-valve, and CPF vault minting.
@@ -144,20 +150,20 @@ class PackForgeFacade:
         }
 
 
-# UML Router Class: Keeps HTTP endpoint wiring separated from database, probability, and minting math.
+# UML Router Class: Serves the Pack Forge web client at / alongside the 4 JSON API routes.
 class PackAPIRouter:
     def __init__(self, pack_facade):
         self.router = APIRouter()
         self.pack_facade = pack_facade
-        self.router.add_api_route("/", self.redirect_root_to_docs, methods=["GET"], include_in_schema=False)
+        self.router.add_api_route("/", self.serve_forge_web_ui, methods=["GET"], include_in_schema=False)
         self.router.add_api_route("/api/catalog", self.get_catalog, methods=["GET"])
         self.router.add_api_route("/api/packs/buy", self.post_buy_packs, methods=["POST"])
         self.router.add_api_route("/api/packs/open", self.post_open_pack, methods=["POST"])
         self.router.add_api_route("/api/vault", self.get_account_vault, methods=["GET"])
 
-    # Redirect root Render URL directly into FastAPI Swagger UI (/docs) for instant browser testing.
-    def redirect_root_to_docs(self):
-        return RedirectResponse(url="/docs")
+    # Serve the single-window web viewer directly from the root server URL.
+    def serve_forge_web_ui(self):
+        return FileResponse(INDEX_HTML_PATH)
 
     # Delegate GET /api/catalog requests directly to PackForgeFacade.
     def get_catalog(self, player_id="DEFAULT_PLAYER"):
@@ -184,7 +190,7 @@ class PackAPIRouter:
 app = FastAPI(
     title="Collectible Pack Forge API",
     description="Server-Side 6-Card Booster Pack Probability, Valuation & Minting Engine",
-    version="2.0.0",
+    version="3.0.0",
 )
 
 app.add_middleware(
@@ -195,12 +201,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 pack_facade = PackForgeFacade()
 pack_api_router = PackAPIRouter(pack_facade)
 app.include_router(pack_api_router.router)
 
 
-# Local T7 Endpoint Verification Spoke: Test 3 pack opens, 0-pack guard, and filtered vault queries.
+# Local Endpoint Verification Spoke: Test 3 pack opens, 0-pack guard, and filtered vault queries.
 def verify_milestone_two_endpoints():
     with tempfile.TemporaryDirectory() as temp_dir:
         temp_db = os.path.join(temp_dir, "test_main_forge.db")
@@ -214,14 +221,15 @@ def verify_milestone_two_endpoints():
         min_pack_val = min(result["final_pack_value"] for result in opened_results)
 
         print(
-            f"T7 API Hub Verification -> 3 Packs Opened (Lowest Pack: ${min_pack_val:.2f}) | "
+            f"API Hub Self-Check -> 3 Packs Opened (Lowest Pack: ${min_pack_val:.2f}) | "
             f"4th Empty Call Status: {empty_attempt['status']}"
         )
         print(
-            f"T7 Vault Ledger -> Total Minted CPF Cards: {full_vault['total_minted_cards']} "
+            f"Vault Ledger Check -> Total Minted CPF Cards: {full_vault['total_minted_cards']} "
             f"(${full_vault['total_vault_value']:.2f}) | Filtered Gear Rows: {gear_only_vault['total_minted_cards']}"
         )
 
 
 if __name__ == "__main__":
     verify_milestone_two_endpoints()
+    uvicorn.run(app, host="127.0.0.1", port=8000)
