@@ -156,19 +156,20 @@ class SixSlotProbabilityRoller:
         available_gear_shelf = [standard_gear_map[card_id] for card_id in remaining_gear_ids]
 
         current_pity = player_state["slot6_pity_counter"]
+        pity_triggered = int(current_pity >= PITY_CAP_THRESHOLD)
         natural_gear_tier = self.crypto_rng.choices(SLOT_SIX_TIER_SHELF, weights=SLOT_SIX_WEIGHT_SHELF, k=1)[0]
-        pity_override_tier = CHASE_FIXED_TIER * int(current_pity >= PITY_CAP_THRESHOLD)
+        pity_override_tier = CHASE_FIXED_TIER * pity_triggered
         clamped_gear_tier = max(natural_gear_tier, pity_override_tier)
         gear_candidate = (self.crypto_rng.choice(available_gear_shelf), clamped_gear_tier, "NONE")
 
-        # Stage 4: Priority check-valve max(chase*2, store) selects Row 2, Row 1, or Row 0 and updates pity
+        # Stage 4: Shut Store Row 1 on Pack-10 pity and only reset pity when an actual Tier 6 card drops
         slot_six_routes = (gear_candidate, store_candidate, chase_candidate)
         hit_chase_gate = int(self.crypto_rng.random() < SLOT_SIX_CHASE_GATE)
-        hit_store_gate = int(self.crypto_rng.random() < SLOT_SIX_STORE_GATE)
+        hit_store_gate = int(self.crypto_rng.random() < SLOT_SIX_STORE_GATE) * (1 - pity_triggered)
         route_index = max(hit_chase_gate * 2, hit_store_gate)
 
         picked_item, picked_tier, picked_variant = slot_six_routes[route_index]
-        keep_building_pity = int((route_index == 0) and (picked_tier < CHASE_FIXED_TIER))
+        keep_building_pity = int(picked_tier < CHASE_FIXED_TIER)
         next_pity_counter = (current_pity + 1) * keep_building_pity
         slot_six_card = self.build_card_cartridge(6, picked_item, picked_tier, picked_variant, prices)
         return slot_six_card, next_pity_counter
@@ -279,7 +280,7 @@ class AccountVaultMinter:
         return minted_cards
 
 
-# Local T7 Verification Spoke: Verify $3.80 cold-pack floor upgrade and atomic CPF SQLite minting.
+# Local T7 Verification Spoke: Verify $3.89 cold-pack floor upgrade and atomic CPF SQLite minting.
 def verify_t7_floor_and_minter():
     from database import CatalogShelfRepository, initialize_database_hub
 
