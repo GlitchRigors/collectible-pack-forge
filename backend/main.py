@@ -155,7 +155,7 @@ class PackAPIRouter:
     def __init__(self, pack_facade):
         self.router = APIRouter()
         self.pack_facade = pack_facade
-        self.router.add_api_route("/", self.serve_forge_web_ui, methods=["GET"], include_in_schema=False)
+        self.router.add_api_route("/", self.serve_forge_web_ui, methods=["GET", "HEAD"], include_in_schema=False)
         self.router.add_api_route("/api/catalog", self.get_catalog, methods=["GET"])
         self.router.add_api_route("/api/packs/buy", self.post_buy_packs, methods=["POST"])
         self.router.add_api_route("/api/packs/open", self.post_open_pack, methods=["POST"])
