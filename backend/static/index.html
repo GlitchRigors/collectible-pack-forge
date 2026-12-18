@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Permanent+Marker&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css?v=3.1" />
+    <link rel="stylesheet" href="/static/styles.css?v=3.2" />
 </head>
 <body>
     <!-- Main stage wrapper: data-* attributes switch active views in CSS without JS if/else blocks -->
@@ -131,7 +131,7 @@
             </footer>
         </main>
 
-        <!-- Bottom-left slide-up elevator dock for Current Pack and Minted Ledger -->
+        <!-- Bottom-left 2-tab slide-up elevator dock for Current Pack and persistent Minted Ledger -->
         <aside class="elevator-dock" id="elevator-dock">
             <button type="button" class="dock-tab-btn" id="tab-current-pack">
                 <span>CURRENT PACK (<span id="current-pack-count">0</span>/6)</span>
@@ -145,11 +145,47 @@
                 <span>MINTED LEDGER (<span id="ledger-count-badge">0</span>)</span>
                 <span class="tab-chevron" id="chevron-ledger">▲</span>
             </button>
-            <div class="dock-drawer-body" id="drawer-minted-ledger"></div>
+            <div class="dock-drawer-body" id="drawer-minted-ledger">
+                <div class="ledger-controls-head">
+                    <div class="ledger-totals-strip">
+                        <div class="ledger-stat-box">
+                            <span class="ledger-stat-label">MATCHING CARDS</span>
+                            <span class="ledger-stat-val" id="vault-filtered-count">0</span>
+                        </div>
+                        <div class="ledger-stat-box right">
+                            <span class="ledger-stat-label">VAULT VALUE</span>
+                            <span class="ledger-stat-val emerald" id="vault-filtered-value">$0.00</span>
+                        </div>
+                    </div>
+
+                    <div class="ledger-filter-row">
+                        <select id="filter-rarity-select" class="ledger-select" aria-label="Filter by Rarity Tier">
+                            <option value="ALL">All Rarity Tiers (0-6)</option>
+                            <option value="0">Tier 0 - Store Fixed</option>
+                            <option value="1">Tier 1 - Common White</option>
+                            <option value="2">Tier 2 - Uncommon Green</option>
+                            <option value="3">Tier 3 - Rare Blue</option>
+                            <option value="4">Tier 4 - Exotic Purple</option>
+                            <option value="5">Tier 5 - Legendary Gold</option>
+                            <option value="6">Tier 6 - Artifact Onyx</option>
+                        </select>
+
+                        <select id="filter-category-select" class="ledger-select" aria-label="Filter by Pool Category">
+                            <option value="ALL">All Categories</option>
+                            <option value="RESOURCE">Resource</option>
+                            <option value="SERIES_GEAR">Series Gear</option>
+                            <option value="CHASE_CHARACTER">Chase Character</option>
+                            <option value="STORE_ITEM">Store Item</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="drawer-scroll-list" id="minted-ledger-list"></div>
+            </div>
         </aside>
 
     </div>
 
-    <script src="/static/app.js?v=3.1"></script>
+    <script src="/static/app.js?v=3.2"></script>
 </body>
 </html>

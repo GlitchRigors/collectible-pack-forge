@@ -1,4 +1,4 @@
-// Collectible Pack Forge - 3D Card-Flip Stage, Coordinate Shelves & Header Controls (backend/static/app.js)
+// Collectible Pack Forge - 3D Card-Flip Stage, Vault Ledger & Header Controls (backend/static/app.js)
 // Author: Lee Klasinski | Copyright (c) 2026 Lee Klasinski. All Rights Reserved.
 // Architecture: Fractal-State Architecture (U.S. Patent Pending, Provisional App. No. 64/213,742)
 
@@ -57,7 +57,17 @@ const SPECIAL_PULL_SHELF = {
     ],
 };
 
-// Readable label shelves for card plaques and deck step button prompts.
+// Readable label shelves for card plaques, ledger rows, and deck step button prompts.
+const RARITY_LABEL_SHELF = [
+    "STORE FIXED",
+    "COMMON WHITE",
+    "UNCOMMON GREEN",
+    "RARE BLUE",
+    "EXOTIC PURPLE",
+    "LEGENDARY GOLD",
+    "ARTIFACT ONYX",
+];
+
 const CATEGORY_SHORT_SHELF = {
     RESOURCE: "RESOURCE",
     SERIES_GEAR: "GEAR",
@@ -75,11 +85,12 @@ const DECK_ROLE_SHELF = ["DOCKED", "ACTIVE", "QUEUED"];
 
 // 2D drawer state-transition matrix: [current_drawer][clicked_tab] -> next_drawer.
 const DRAWER_TRANSITION_MATRIX = {
-    NONE: { CURRENT: "CURRENT", LEDGER: "NONE" },
-    CURRENT: { CURRENT: "NONE", LEDGER: "NONE" },
+    NONE: { CURRENT: "CURRENT", LEDGER: "LEDGER" },
+    CURRENT: { CURRENT: "NONE", LEDGER: "LEDGER" },
+    LEDGER: { CURRENT: "CURRENT", LEDGER: "NONE" },
 };
 
-// Client display cartridge: holds live counters, 6-card deck state, and UI flags from FastAPI.
+// Client display cartridge: holds live counters, 6-card deck state, and active vault filter coordinates.
 const FORGE_STATE = {
     player_id: "DEFAULT_PLAYER",
     available_packs: 0,
@@ -96,6 +107,11 @@ const FORGE_STATE = {
     revealed_flags: [0, 0, 0, 0, 0, 0],
     active_card_index: 0,
     total_minted_cards: 0,
+    filter_rarity_tier: "ALL",
+    filter_pool_category: "ALL",
+    filtered_vault_cards: [],
+    filtered_vault_count: 0,
+    filtered_vault_value: 0.0,
 };
 
 
@@ -104,8 +120,7 @@ function buildThreeLayerCardElement(card, cardIndex) {
     const frameFile = FRAME_ASSET_SHELF[card.chase_variant][card.rarity_tier];
     const templateCode = CARD_TEMPLATE_SHELF[card.chase_variant][card.rarity_tier];
     const pullBanner = SPECIAL_PULL_SHELF[card.chase_variant][card.rarity_tier];
-    const variantSuffix = VARIANT_BADGE_SHELF[card.chase_variant];
-    const readableRarity = card.rarity_label.replace("_", " ") + variantSuffix;
+    const readableRarity = RARITY_LABEL_SHELF[card.rarity_tier] + VARIANT_BADGE_SHELF[card.chase_variant];
     const categoryLabel = CATEGORY_SHORT_SHELF[card.pool_category];
 
     const slotEl = document.createElement("article");
@@ -165,7 +180,7 @@ function renderCurrentPackDrawer() {
             <img class="drawer-thumb" src="/static/assets/cards/${card.image_key}.jpg" alt="${card.item_name}" />
             <div class="drawer-card-meta">
                 <div class="drawer-card-title">S${card.slot_number} • ${card.item_name}</div>
-                <div class="drawer-card-sub">${card.rarity_label.replace("_", " ")}${VARIANT_BADGE_SHELF[card.chase_variant]} • +${card.unlocked_skill_columns} Col</div>
+                <div class="drawer-card-sub">${RARITY_LABEL_SHELF[card.rarity_tier]}${VARIANT_BADGE_SHELF[card.chase_variant]} • +${card.unlocked_skill_columns} Col</div>
                 <div class="drawer-card-serial">${card.serial_number}</div>
             </div>
             <div class="drawer-card-price">$${card.market_value.toFixed(2)}</div>
@@ -175,6 +190,57 @@ function renderCurrentPackDrawer() {
     const hasRevealed = Number(revealedCards.length > 0);
     const drawerContentShelf = [emptyRowHtml, cardRowsHtml];
     document.getElementById("current-pack-list").innerHTML = drawerContentShelf[hasRevealed];
+}
+
+
+// Render the persistent Minted Ledger rows and filtered USD summary returned by GET /api/vault.
+function renderMintedLedgerDrawer() {
+    document.getElementById("vault-filtered-count").textContent = String(FORGE_STATE.filtered_vault_count);
+    document.getElementById("vault-filtered-value").textContent = `$${FORGE_STATE.filtered_vault_value.toFixed(2)}`;
+
+    const emptyVaultHtml = `<div class="drawer-empty-note">No minted CPF cards match the selected rarity or category filter.</div>`;
+    const vaultRowsHtml = FORGE_STATE.filtered_vault_cards.map((card) => `
+        <div class="drawer-card-row" data-tier="${card.rarity_tier}">
+            <img class="drawer-thumb" src="/static/assets/cards/${card.image_key}.jpg" alt="${card.item_name}" />
+            <div class="drawer-card-meta">
+                <div class="drawer-card-title">${card.item_name}</div>
+                <div class="drawer-card-sub">${RARITY_LABEL_SHELF[card.rarity_tier]}${VARIANT_BADGE_SHELF[card.chase_variant]} • ${CATEGORY_SHORT_SHELF[card.pool_category]}</div>
+                <div class="drawer-card-serial" title="${card.serial_number}">${card.serial_number}</div>
+            </div>
+            <div class="drawer-card-price">$${card.locked_market_value.toFixed(2)}</div>
+        </div>
+    `).join("");
+
+    const hasMatchingRows = Number(FORGE_STATE.filtered_vault_cards.length > 0);
+    const vaultContentShelf = [emptyVaultHtml, vaultRowsHtml];
+    document.getElementById("minted-ledger-list").innerHTML = vaultContentShelf[hasMatchingRows];
+}
+
+
+// Query GET /api/vault with optional rarity_tier and pool_category filters using zero if/else branches.
+async function fetchFilteredVaultLedger() {
+    const candidatePairs = [
+        ["rarity_tier", FORGE_STATE.filter_rarity_tier],
+        ["pool_category", FORGE_STATE.filter_pool_category],
+    ];
+    const activePairs = candidatePairs.filter((pair) => pair[1] !== "ALL");
+    const queryString = new URLSearchParams(activePairs).toString();
+    const hasFilters = Number(queryString.length > 0);
+    const vaultUrlShelf = ["/api/vault", `/api/vault?${queryString}`];
+
+    const response = await fetch(vaultUrlShelf[hasFilters]);
+    const vaultPayload = await response.json();
+
+    FORGE_STATE.filtered_vault_cards = vaultPayload.vault_cards;
+    FORGE_STATE.filtered_vault_count = vaultPayload.total_minted_cards;
+    FORGE_STATE.filtered_vault_value = vaultPayload.total_vault_value;
+
+    // Update the outer tab total badge whenever the unfiltered full vault is queried
+    const badgeCountShelf = [FORGE_STATE.total_minted_cards, vaultPayload.total_minted_cards];
+    FORGE_STATE.total_minted_cards = badgeCountShelf[Number(hasFilters === 0)];
+
+    renderMintedLedgerDrawer();
+    updateHeaderAndTelemetry();
 }
 
 
@@ -220,21 +286,16 @@ function updateHeaderAndTelemetry() {
 }
 
 
-// Spoke 2: Pull starting pack balance, Slot 6 pity count, and vault card total from FastAPI on load.
+// Spoke 2: Pull starting pack balance, Slot 6 pity count, and persisted SQLite vault rows on load.
 async function loadInitialPlayerState() {
-    const [catalogRes, vaultRes] = await Promise.all([
-        fetch("/api/catalog"),
-        fetch("/api/vault"),
-    ]);
+    const catalogRes = await fetch("/api/catalog");
     const catalogPayload = await catalogRes.json();
-    const vaultPayload = await vaultRes.json();
 
     FORGE_STATE.player_id = catalogPayload.player_id;
     FORGE_STATE.available_packs = catalogPayload.available_packs;
     FORGE_STATE.slot6_pity_counter = catalogPayload.slot6_pity_counter;
-    FORGE_STATE.total_minted_cards = vaultPayload.total_minted_cards;
     renderCurrentPackDrawer();
-    updateHeaderAndTelemetry();
+    await fetchFilteredVaultLedger();
 }
 
 
@@ -263,8 +324,8 @@ function showEmptyPackWarning(openPayload) {
 }
 
 
-// Spoke 4B: Mount all 6 face-down cards onto the 3D deck pedestal and record server valuation totals.
-function mountOpenedPackOnDeck(openPayload) {
+// Spoke 4B: Mount all 6 face-down cards onto the 3D deck pedestal and sync the SQLite vault ledger.
+async function mountOpenedPackOnDeck(openPayload) {
     FORGE_STATE.available_packs = openPayload.available_packs;
     FORGE_STATE.slot6_pity_counter = openPayload.slot6_pity_counter;
     FORGE_STATE.empty_notice_flag = 0;
@@ -287,7 +348,7 @@ function mountOpenedPackOnDeck(openPayload) {
     });
 
     syncDeckDomCoordinates();
-    updateHeaderAndTelemetry();
+    await fetchFilteredVaultLedger();
 }
 
 
@@ -302,7 +363,7 @@ const OPEN_STATUS_DISPATCH_SHELF = {
 async function openBoosterPack() {
     const response = await fetch("/api/packs/open", { method: "POST" });
     const openPayload = await response.json();
-    OPEN_STATUS_DISPATCH_SHELF[openPayload.status](openPayload);
+    await OPEN_STATUS_DISPATCH_SHELF[openPayload.status](openPayload);
 }
 
 
@@ -353,14 +414,28 @@ function returnToIdlePedestal() {
 }
 
 
-// Toggle the Current Pack slide-up drawer via the 2D state-transition matrix.
+// Toggle Current Pack or Minted Ledger slide-up drawers via the 2D state-transition matrix.
 function toggleCurrentPackDrawer() {
     FORGE_STATE.active_drawer = DRAWER_TRANSITION_MATRIX[FORGE_STATE.active_drawer].CURRENT;
     updateHeaderAndTelemetry();
 }
 
+async function toggleMintedLedgerDrawer() {
+    FORGE_STATE.active_drawer = DRAWER_TRANSITION_MATRIX[FORGE_STATE.active_drawer].LEDGER;
+    updateHeaderAndTelemetry();
+    await fetchFilteredVaultLedger();
+}
 
-// Master Hub: Wire pedestal, 3D deck, and drawer buttons and load starting player state.
+
+// Update active filter coordinates from the Rarity Tier and Pool Category dropdowns and re-query SQLite.
+async function handleLedgerFilterChange() {
+    FORGE_STATE.filter_rarity_tier = document.getElementById("filter-rarity-select").value;
+    FORGE_STATE.filter_pool_category = document.getElementById("filter-category-select").value;
+    await fetchFilteredVaultLedger();
+}
+
+
+// Master Hub: Wire pedestal, 3D deck, drawer tabs, and SQLite vault filters on startup.
 function bootPackForgeHub() {
     document.getElementById("buy-pack-btn").addEventListener("click", buyPackCredits);
     document.getElementById("open-pack-btn").addEventListener("click", openBoosterPack);
@@ -369,6 +444,9 @@ function bootPackForgeHub() {
     document.getElementById("reveal-all-btn").addEventListener("click", revealAllSixCards);
     document.getElementById("reset-pedestal-btn").addEventListener("click", returnToIdlePedestal);
     document.getElementById("tab-current-pack").addEventListener("click", toggleCurrentPackDrawer);
+    document.getElementById("tab-minted-ledger").addEventListener("click", toggleMintedLedgerDrawer);
+    document.getElementById("filter-rarity-select").addEventListener("change", handleLedgerFilterChange);
+    document.getElementById("filter-category-select").addEventListener("change", handleLedgerFilterChange);
     loadInitialPlayerState();
 }
 
