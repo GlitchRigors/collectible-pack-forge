@@ -1,4 +1,4 @@
-/* Collectible Pack Forge - Stage Layout & Visual Styles (backend/static/styles.css) */
+/* Collectible Pack Forge - Stage Layout, 3D Card-Flip & Frame Styles (backend/static/styles.css) */
 /* Author: Lee Klasinski | Copyright (c) 2026 Lee Klasinski. All Rights Reserved. */
 
 :root {
@@ -10,6 +10,7 @@
     --emerald-neon: #00ff9d;
     --gold-neon: #ffd56b;
     --crimson-alert: #ff2a55;
+    --violet-ultra: #c84bff;
     --text-primary: #f2f7ff;
     --text-muted: #93a4bc;
 }
@@ -50,7 +51,7 @@ html, body {
 .command-header {
     position: relative;
     z-index: 30;
-    height: 80px;
+    height: 78px;
     padding: 0 20px;
     display: flex;
     align-items: center;
@@ -277,21 +278,23 @@ html, body {
     transition: width 0.28s ease;
 }
 
-/* Center pedestal stage */
+/* Center pedestal stage switching */
 .pedestal-stage {
     position: relative;
     flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 24px 16px;
+    padding: 4px 24px 14px;
 }
 
 .stage-layer {
     display: none;
     width: 100%;
     flex: 1;
+    min-height: 0;
     flex-direction: column;
     align-items: center;
     justify-content: center;
@@ -301,16 +304,21 @@ html, body {
     display: flex;
 }
 
+#forge-viewport[data-stage="DECK"] .stage-cards,
+#forge-viewport[data-stage="SUMMARY"] .stage-cards {
+    display: flex;
+}
+
 .holo-pack-cradle {
     position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    margin-bottom: 14px;
+    margin-bottom: 12px;
 }
 
 .floating-foil-pack {
-    height: min(41vh, 390px);
+    height: min(40vh, 380px);
     width: auto;
     filter: drop-shadow(0 18px 28px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 26px rgba(0, 229, 255, 0.52));
     animation: packHoverFloat 3.4s ease-in-out infinite;
@@ -326,47 +334,522 @@ html, body {
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    min-height: 70px;
+    min-height: 66px;
 }
 
 .primary-forge-btn {
     cursor: pointer;
-    padding: 13px 32px;
+    padding: 11px 28px;
     border-radius: 8px;
     border: 1px solid var(--cyan-neon);
-    background: linear-gradient(180deg, rgba(0, 229, 255, 0.28) 0%, rgba(0, 88, 130, 0.58) 100%);
+    background: linear-gradient(180deg, rgba(0, 229, 255, 0.28) 0%, rgba(0, 88, 130, 0.62) 100%);
     color: #ffffff;
     font-family: "Orbitron", sans-serif;
-    font-size: 0.88rem;
+    font-size: 0.82rem;
     font-weight: 900;
-    letter-spacing: 0.12em;
-    box-shadow: 0 0 24px rgba(0, 229, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    letter-spacing: 0.11em;
+    box-shadow: 0 0 22px rgba(0, 229, 255, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.35);
     transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
 .primary-forge-btn:hover {
     transform: translateY(-2px) scale(1.02);
-    box-shadow: 0 0 34px rgba(0, 229, 255, 0.65);
+    box-shadow: 0 0 32px rgba(0, 229, 255, 0.65);
+}
+
+.secondary-forge-btn {
+    cursor: pointer;
+    padding: 11px 20px;
+    border-radius: 8px;
+    border: 1px solid rgba(180, 210, 240, 0.42);
+    background: rgba(15, 23, 35, 0.9);
+    color: var(--text-primary);
+    font-family: "Orbitron", sans-serif;
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.secondary-forge-btn:hover {
+    border-color: var(--gold-neon);
+    box-shadow: 0 0 16px rgba(255, 213, 107, 0.35);
+    transform: translateY(-1px);
+}
+
+.stage-control-row {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 10px;
+    z-index: 25;
+}
+
+#forge-viewport[data-stage="DECK"] .deck-controls {
+    display: flex;
+}
+
+#forge-viewport[data-stage="SUMMARY"] .summary-controls {
+    display: flex;
 }
 
 /* Keep the 0-pack warning hidden until data-notice flips to 1 */
 .empty-pack-notice {
     opacity: 0;
     pointer-events: none;
-    padding: 6px 16px;
+    padding: 5px 15px;
     border-radius: 6px;
     background: rgba(42, 8, 18, 0.92);
     border: 1px solid var(--crimson-alert);
     color: #ffd6df;
-    font-size: 0.84rem;
+    font-size: 0.8rem;
     font-weight: 700;
     letter-spacing: 0.05em;
     box-shadow: 0 0 16px rgba(255, 42, 85, 0.38);
     transition: opacity 0.2s ease;
 }
 
+.summary-empty-notice {
+    display: none;
+    margin-top: 6px;
+}
+
+#forge-viewport[data-stage="SUMMARY"] .summary-empty-notice {
+    display: block;
+}
+
 #forge-viewport[data-notice="1"] .empty-pack-notice {
     opacity: 1;
+}
+
+/* 6-card 3D stage arena: single stacked pedestal in DECK mode, 6-column lineup in SUMMARY mode */
+.cards-stage-arena {
+    position: relative;
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* DECK mode positions all 6 cards on the center pedestal stack */
+#forge-viewport[data-stage="DECK"] .pack-card-slot {
+    position: absolute;
+    height: min(50vh, 415px);
+    aspect-ratio: 720 / 1280;
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+}
+
+#forge-viewport[data-stage="DECK"] .pack-card-slot[data-deck-role="ACTIVE"] {
+    z-index: 15;
+    opacity: 1;
+    transform: translate3d(0, 4px, 0) scale(1);
+    cursor: pointer;
+}
+
+#forge-viewport[data-stage="DECK"] .pack-card-slot[data-deck-role="QUEUED"] {
+    z-index: 6;
+    opacity: 0.62;
+    transform: translate3d(20px, -6px, -40px) scale(0.93);
+    pointer-events: none;
+}
+
+#forge-viewport[data-stage="DECK"] .pack-card-slot[data-deck-role="DOCKED"] {
+    z-index: 2;
+    opacity: 0;
+    transform: translate3d(-260px, 90px, -60px) scale(0.55);
+    pointer-events: none;
+}
+
+/* SUMMARY mode fans all 6 cards out side-by-side in a single responsive horizontal row */
+#forge-viewport[data-stage="SUMMARY"] .cards-stage-arena {
+    gap: clamp(8px, 1.05vw, 15px);
+    padding: 20px 10px 0;
+}
+
+#forge-viewport[data-stage="SUMMARY"] .pack-card-slot {
+    position: relative;
+    height: min(44vh, 355px);
+    max-width: calc((100vw - 120px) / 6);
+    aspect-ratio: 720 / 1280;
+    transition: transform 0.2s ease;
+}
+
+#forge-viewport[data-stage="SUMMARY"] .pack-card-slot:hover {
+    z-index: 22;
+    transform: translateY(-8px) scale(1.05);
+}
+
+/* Floating tilted pull banners above special cards (STORE PULL, ONYX PULL, ULTRA PULL) */
+.special-pull-banner {
+    position: absolute;
+    left: 50%;
+    top: -7.5%;
+    z-index: 25;
+    transform: translateX(-50%) rotate(-8deg) scale(0.85);
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    font-family: "Permanent Marker", "Orbitron", sans-serif;
+    font-size: clamp(0.82rem, 1.25vw, 1.18rem);
+    letter-spacing: 0.07em;
+    padding: 2px 10px;
+    transition: opacity 0.25s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pack-card-slot[data-flipped="1"] .special-pull-banner[data-pull-tag="STORE"],
+.pack-card-slot[data-flipped="1"] .special-pull-banner[data-pull-tag="ONYX"],
+.pack-card-slot[data-flipped="1"] .special-pull-banner[data-pull-tag="ULTRA"] {
+    opacity: 1;
+    transform: translateX(-50%) rotate(-8deg) scale(1);
+}
+
+.special-pull-banner[data-pull-tag="STORE"] {
+    color: #ff334b;
+    -webkit-text-stroke: 1px #190408;
+    text-shadow: 0 0 12px rgba(255, 42, 75, 0.9), 0 3px 6px rgba(0, 0, 0, 0.95);
+}
+
+/* Onyx pull uses jet-black fill with gleaming gold stroke so it never blurs with Tier 5 Gold */
+.special-pull-banner[data-pull-tag="ONYX"] {
+    color: #0a0a0d;
+    -webkit-text-stroke: 1.35px #ffd56b;
+    text-shadow: 0 0 14px rgba(255, 213, 107, 0.92), 0 3px 8px rgba(0, 0, 0, 0.95);
+}
+
+.special-pull-banner[data-pull-tag="ULTRA"] {
+    color: #df7eff;
+    -webkit-text-stroke: 1px #190426;
+    text-shadow: 0 0 16px rgba(208, 78, 255, 0.95), 0 3px 8px rgba(0, 0, 0, 0.95);
+}
+
+/* 3D 180-degree Y-axis card flip inner container */
+.card-3d-viewport {
+    width: 100%;
+    height: 100%;
+    perspective: 1200px;
+}
+
+.card-3d-hinge {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pack-card-slot[data-flipped="1"] .card-3d-hinge {
+    transform: rotateY(180deg);
+}
+
+.card-face {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: 5.5% / 3.1%;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    overflow: hidden;
+}
+
+.card-face-back img {
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    display: block;
+}
+
+/* Front face acts as an inline-size container so cqw typography scales proportionally at any zoom */
+.card-face-front {
+    transform: rotateY(180deg);
+    container-type: inline-size;
+    background: #090d14;
+}
+
+/* Rarity outer aura glows */
+.pack-card-slot[data-flipped="1"][data-tier="0"] .card-face-front { box-shadow: 0 0 16px rgba(255, 55, 85, 0.45); }
+.pack-card-slot[data-flipped="1"][data-tier="1"] .card-face-front { box-shadow: 0 0 14px rgba(215, 228, 245, 0.32); }
+.pack-card-slot[data-flipped="1"][data-tier="2"] .card-face-front { box-shadow: 0 0 16px rgba(0, 240, 140, 0.42); }
+.pack-card-slot[data-flipped="1"][data-tier="3"] .card-face-front { box-shadow: 0 0 18px rgba(0, 175, 255, 0.52); }
+.pack-card-slot[data-flipped="1"][data-tier="4"] .card-face-front { box-shadow: 0 0 20px rgba(185, 80, 255, 0.58); }
+.pack-card-slot[data-flipped="1"][data-tier="5"] .card-face-front { box-shadow: 0 0 22px rgba(255, 204, 68, 0.65); }
+.pack-card-slot[data-flipped="1"][data-tier="6"] .card-face-front { box-shadow: 0 0 24px rgba(255, 213, 107, 0.72); }
+.pack-card-slot[data-flipped="1"][data-variant="HOLOGRAM"] .card-face-front {
+    box-shadow: 0 0 26px rgba(220, 100, 255, 0.8), 0 0 12px rgba(0, 229, 255, 0.65);
+}
+
+/* Layer 1 (z-index 1): Portrait artwork positioned behind each template's transparent frame cutout */
+.card-art-underlay {
+    position: absolute;
+    z-index: 1;
+    overflow: hidden;
+}
+
+.card-art-underlay img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+    display: block;
+}
+
+/* Template A (Standard & Onyx frames 1-6) artwork window */
+.card-face-front[data-template="A"] .card-art-underlay {
+    left: 10.5%;
+    top: 13.0%;
+    width: 79.0%;
+    height: 42.5%;
+}
+
+/* Template B (Store frame 0) artwork window */
+.card-face-front[data-template="B"] .card-art-underlay {
+    left: 10.0%;
+    top: 12.8%;
+    width: 80.0%;
+    height: 56.8%;
+}
+
+/* Template C (Full-Art 7 & Hologram 8) tall vertical artwork window */
+.card-face-front[data-template="C"] .card-art-underlay {
+    left: 10.0%;
+    top: 12.8%;
+    width: 80.0%;
+    height: 80.8%;
+}
+
+/* Layer 2 (z-index 2): Transparent 720x1280 PNG frame + animated hologram foil sweep */
+.card-frame-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    object-fit: fill;
+    pointer-events: none;
+}
+
+.card-holo-foil {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    background: linear-gradient(
+        125deg,
+        transparent 18%,
+        rgba(0, 242, 255, 0.22) 34%,
+        rgba(255, 90, 240, 0.26) 48%,
+        rgba(255, 230, 105, 0.22) 62%,
+        transparent 78%
+    );
+    background-size: 220% 220%;
+    mix-blend-mode: screen;
+    animation: holoFoilSweep 3.2s linear infinite;
+}
+
+.pack-card-slot[data-variant="HOLOGRAM"] .card-holo-foil {
+    display: block;
+}
+
+@keyframes holoFoilSweep {
+    0% { background-position: 0% 0%; }
+    50% { background-position: 100% 100%; }
+    100% { background-position: 0% 0%; }
+}
+
+/* Layer 3 (z-index 3): Live database text plaques locked to post-trim percentage coordinates */
+.card-top-plaque,
+.card-mid-plaque,
+.card-lower-plaque,
+.card-chase-lip {
+    position: absolute;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    pointer-events: none;
+}
+
+.plaque-title-text {
+    width: 100%;
+    padding: 0 3%;
+    font-family: "Orbitron", sans-serif;
+    font-size: 4.15cqw;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #f7fbff;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+}
+
+/* Template A (Standard & Onyx) plaque coordinates */
+.card-face-front[data-template="A"] .card-top-plaque {
+    left: 13.5%;
+    top: 6.8%;
+    width: 73.0%;
+    height: 5.4%;
+}
+
+.card-face-front[data-template="A"] .card-mid-plaque {
+    left: 11.0%;
+    top: 56.2%;
+    width: 78.0%;
+    height: 4.5%;
+    font-size: 3.45cqw;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: #d9ecff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.card-face-front[data-template="A"] .card-lower-plaque {
+    left: 16.0%;
+    top: 63.2%;
+    width: 68.0%;
+    height: 24.2%;
+    flex-direction: column;
+    justify-content: space-evenly;
+    padding: 3% 4%;
+}
+
+.card-face-front[data-template="A"] .card-chase-lip {
+    display: none;
+}
+
+/* Template B (Store silver frame) plaque coordinates with dark etched text on brushed silver */
+.card-face-front[data-template="B"] .card-top-plaque {
+    left: 12.0%;
+    top: 5.8%;
+    width: 76.0%;
+    height: 5.6%;
+}
+
+.card-face-front[data-template="B"] .plaque-title-text {
+    color: #101620;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+.card-face-front[data-template="B"] .card-mid-plaque {
+    left: 12.0%;
+    top: 68.8%;
+    width: 76.0%;
+    height: 3.2%;
+    font-size: 3.3cqw;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #ffffff;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.card-face-front[data-template="B"] .card-lower-plaque {
+    left: 13.5%;
+    top: 73.0%;
+    width: 73.0%;
+    height: 19.0%;
+    flex-direction: column;
+    justify-content: space-evenly;
+    padding: 2% 4%;
+    color: #121824;
+}
+
+.card-face-front[data-template="B"] .card-chase-lip {
+    display: none;
+}
+
+/* Template C (Chase Full-Art & Hologram) plaque coordinates */
+.card-face-front[data-template="C"] .card-top-plaque {
+    left: 12.0%;
+    top: 5.8%;
+    width: 76.0%;
+    height: 5.6%;
+}
+
+.card-face-front[data-template="C"] .card-mid-plaque {
+    display: none;
+}
+
+.card-face-front[data-template="C"] .card-lower-plaque {
+    left: 12.5%;
+    top: 74.5%;
+    width: 75.0%;
+    height: 16.4%;
+    flex-direction: column;
+    justify-content: space-evenly;
+    padding: 2% 4%;
+    border-radius: 3cqw;
+    background: rgba(6, 10, 18, 0.82);
+    border: 1px solid rgba(255, 213, 107, 0.42);
+    backdrop-filter: blur(3px);
+}
+
+.card-face-front[data-template="C"] .card-chase-lip {
+    left: 30.0%;
+    top: 92.2%;
+    width: 40.0%;
+    height: 4.0%;
+    font-family: "Orbitron", sans-serif;
+    font-size: 3.25cqw;
+    font-weight: 900;
+    color: var(--gold-neon);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+/* Shared inner metadata rows inside .card-lower-plaque */
+.lower-rarity-line {
+    font-family: "Orbitron", sans-serif;
+    font-size: 3.45cqw;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--gold-neon);
+}
+
+.card-face-front[data-template="B"] .lower-rarity-line {
+    color: #8b1228;
+}
+
+.lower-stats-line {
+    font-size: 3.55cqw;
+    font-weight: 700;
+    color: #d6e6fa;
+}
+
+.card-face-front[data-template="B"] .lower-stats-line {
+    color: #1c2536;
+}
+
+.lower-value-badge {
+    font-family: "Orbitron", sans-serif;
+    font-size: 5.2cqw;
+    font-weight: 900;
+    color: var(--emerald-neon);
+    text-shadow: 0 0 8px rgba(0, 255, 157, 0.42);
+}
+
+.card-face-front[data-template="B"] .lower-value-badge {
+    color: #075a3a;
+    text-shadow: none;
+}
+
+.lower-serial-stamp {
+    width: 100%;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 2.95cqw;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--cyan-neon);
+}
+
+.card-face-front[data-template="B"] .lower-serial-stamp {
+    color: #102a45;
 }
 
 /* Bottom pack value and floor check-valve bar */
@@ -375,7 +858,7 @@ html, body {
     display: flex;
     align-items: center;
     gap: 18px;
-    padding: 9px 22px;
+    padding: 8px 22px;
     border-radius: 10px;
     background: rgba(8, 13, 21, 0.92);
     border: 1px solid rgba(0, 229, 255, 0.28);
@@ -390,7 +873,7 @@ html, body {
 }
 
 .telemetry-label {
-    font-size: 0.66rem;
+    font-size: 0.65rem;
     font-weight: 700;
     letter-spacing: 0.1em;
     white-space: nowrap;
@@ -399,7 +882,7 @@ html, body {
 
 .telemetry-value {
     font-family: "Orbitron", sans-serif;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
     font-weight: 800;
     white-space: nowrap;
     color: #ffffff;
@@ -419,17 +902,18 @@ html, body {
 
 .telemetry-divider {
     width: 1px;
-    height: 26px;
+    height: 24px;
     background: rgba(147, 164, 188, 0.24);
 }
 
-/* Bottom-left slide-up drawer dock */
+/* Bottom-left slide-up elevator drawer dock */
 .elevator-dock {
     position: fixed;
     left: 0;
-    bottom: 16px;
+    bottom: 14px;
     z-index: 40;
-    width: 244px;
+    width: 268px;
+    max-height: calc(100vh - 96px);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -442,7 +926,7 @@ html, body {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: rgba(10, 16, 25, 0.94);
+    background: rgba(10, 16, 25, 0.95);
     border: 1px solid rgba(0, 229, 255, 0.28);
     border-left: none;
     border-right: 3px solid var(--cyan-neon);
@@ -457,22 +941,125 @@ html, body {
 }
 
 .dock-tab-btn:hover {
-    background: rgba(18, 28, 44, 0.96);
+    background: rgba(18, 28, 44, 0.98);
+}
+
+.tab-chevron {
+    transition: transform 0.22s ease;
+}
+
+#forge-viewport[data-drawer="CURRENT"] #chevron-current {
+    transform: rotate(180deg);
 }
 
 .dock-drawer-body {
     display: none;
+    width: 100%;
+    background: rgba(7, 12, 20, 0.96);
+    border: 1px solid rgba(0, 229, 255, 0.28);
+    border-left: none;
+    border-right: 3px solid var(--cyan-neon);
+    border-radius: 0 8px 8px 0;
+    box-shadow: 6px 10px 26px rgba(0, 0, 0, 0.8);
+    overflow: hidden;
+}
+
+#forge-viewport[data-drawer="CURRENT"] #drawer-current-pack {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 190px);
+}
+
+.drawer-scroll-list {
+    padding: 10px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.drawer-empty-note {
+    padding: 12px 8px;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    text-align: center;
+}
+
+.drawer-card-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: rgba(16, 24, 37, 0.9);
+    border-left: 3px solid var(--cyan-neon);
+}
+
+.drawer-card-row[data-tier="0"] { border-left-color: var(--crimson-alert); }
+.drawer-card-row[data-tier="2"] { border-left-color: #00e68a; }
+.drawer-card-row[data-tier="3"] { border-left-color: #00aaff; }
+.drawer-card-row[data-tier="4"] { border-left-color: #b855ff; }
+.drawer-card-row[data-tier="5"] { border-left-color: var(--gold-neon); }
+.drawer-card-row[data-tier="6"] { border-left-color: var(--gold-neon); }
+
+.drawer-thumb {
+    width: 38px;
+    height: 48px;
+    border-radius: 4px;
+    object-fit: cover;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.drawer-card-meta {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.drawer-card-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.drawer-card-sub {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.drawer-card-serial {
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 0.65rem;
+    color: var(--cyan-neon);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.drawer-card-price {
+    font-family: "Orbitron", sans-serif;
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: var(--emerald-neon);
+    flex-shrink: 0;
 }
 
 /* Shift bottom value bar clear of the left drawer tabs inside narrower split windows */
 @media (max-width: 1420px) {
     .elevator-dock {
-        width: 218px;
+        width: 224px;
     }
 
     .valuation-telemetry-bar {
-        margin-left: 224px;
+        margin-left: 228px;
         gap: 14px;
-        padding: 8px 16px;
+        padding: 7px 16px;
     }
 }

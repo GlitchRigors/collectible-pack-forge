@@ -7,7 +7,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Permanent+Marker&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=3.1" />
 </head>
 <body>
     <!-- Main stage wrapper: data-* attributes switch active views in CSS without JS if/else blocks -->
@@ -54,8 +54,10 @@
             </div>
         </header>
 
-        <!-- Center holographic pedestal and bottom pack value summary -->
+        <!-- Center holographic pedestal, 6-card 3D flip stage, and bottom pack value bar -->
         <main class="pedestal-stage">
+
+            <!-- Stage 1 (IDLE): Floating unopened foil pack -->
             <section class="stage-layer stage-idle" id="stage-idle">
                 <div class="holo-pack-cradle">
                     <img
@@ -74,6 +76,35 @@
                     <div class="empty-pack-notice" id="empty-pack-notice">
                         NO_PACKS_AVAILABLE - Click [+ BUY PACK] in the top bar to add pack credits.
                     </div>
+                </div>
+            </section>
+
+            <!-- Stages 2 & 3 (DECK & SUMMARY): Shared 6-card 3D DOM mount switched purely via CSS -->
+            <section class="stage-layer stage-cards" id="stage-cards">
+                <div class="cards-stage-arena" id="cards-stage-grid"></div>
+
+                <!-- Deck step controls (visible during 1-by-1 DECK reveal) -->
+                <div class="stage-control-row deck-controls">
+                    <button type="button" class="primary-forge-btn" id="deck-step-btn">
+                        FLIP CARD (1/6)
+                    </button>
+                    <button type="button" class="secondary-forge-btn" id="reveal-all-btn">
+                        REVEAL ALL 6
+                    </button>
+                </div>
+
+                <!-- Summary controls (visible after all 6 cards fan out horizontally) -->
+                <div class="stage-control-row summary-controls">
+                    <button type="button" class="primary-forge-btn" id="open-next-pack-btn">
+                        OPEN NEXT PACK • $5.00 FLOOR
+                    </button>
+                    <button type="button" class="secondary-forge-btn" id="reset-pedestal-btn">
+                        RETURN TO PEDESTAL
+                    </button>
+                </div>
+
+                <div class="empty-pack-notice summary-empty-notice">
+                    NO_PACKS_AVAILABLE - Click [+ BUY PACK] in the top bar to add pack credits.
                 </div>
             </section>
 
@@ -100,23 +131,25 @@
             </footer>
         </main>
 
-        <!-- Bottom-left slide-up drawer tabs for Current Pack and Minted Ledger -->
+        <!-- Bottom-left slide-up elevator dock for Current Pack and Minted Ledger -->
         <aside class="elevator-dock" id="elevator-dock">
             <button type="button" class="dock-tab-btn" id="tab-current-pack">
                 <span>CURRENT PACK (<span id="current-pack-count">0</span>/6)</span>
-                <span class="tab-chevron">▲</span>
+                <span class="tab-chevron" id="chevron-current">▲</span>
             </button>
-            <div class="dock-drawer-body" id="drawer-current-pack"></div>
+            <div class="dock-drawer-body" id="drawer-current-pack">
+                <div class="drawer-scroll-list" id="current-pack-list"></div>
+            </div>
 
             <button type="button" class="dock-tab-btn" id="tab-minted-ledger">
                 <span>MINTED LEDGER (<span id="ledger-count-badge">0</span>)</span>
-                <span class="tab-chevron">▲</span>
+                <span class="tab-chevron" id="chevron-ledger">▲</span>
             </button>
             <div class="dock-drawer-body" id="drawer-minted-ledger"></div>
         </aside>
 
     </div>
 
-    <script src="/static/app.js"></script>
+    <script src="/static/app.js?v=3.1"></script>
 </body>
 </html>
