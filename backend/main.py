@@ -149,8 +149,18 @@ class PackForgeFacade:
             "vault_cards": vault_cards,
         }
 
+    # Spoke 5: Wipe minted vault rows and restore the starting 3-pack balance and 0 pity baseline.
+    def reset_player_vault(self, player_id="DEFAULT_PLAYER"):
+        reset_state = self.catalog_repo.reset_player_sandbox(player_id)
+        return {
+            "status": "VAULT_RESET_CONFIRMED",
+            "player_id": reset_state["player_id"],
+            "available_packs": reset_state["available_packs"],
+            "slot6_pity_counter": reset_state["slot6_pity_counter"],
+        }
 
-# UML Router Class: Serves the Pack Forge web client at / alongside the 4 JSON API routes.
+
+# UML Router Class: Serves the Pack Forge web client at / alongside the JSON API routes.
 class PackAPIRouter:
     def __init__(self, pack_facade):
         self.router = APIRouter()
@@ -160,6 +170,7 @@ class PackAPIRouter:
         self.router.add_api_route("/api/packs/buy", self.post_buy_packs, methods=["POST"])
         self.router.add_api_route("/api/packs/open", self.post_open_pack, methods=["POST"])
         self.router.add_api_route("/api/vault", self.get_account_vault, methods=["GET"])
+        self.router.add_api_route("/api/reset", self.post_reset_vault, methods=["POST"])
 
     # Serve the single-window web viewer directly from the root server URL.
     def serve_forge_web_ui(self):
@@ -185,6 +196,10 @@ class PackAPIRouter:
         pool_category: Optional[str] = None,
     ):
         return self.pack_facade.fetch_player_vault(player_id, rarity_tier, pool_category)
+
+    # Delegate POST /api/reset requests to clear minted vault rows back to a fresh 3-pack start.
+    def post_reset_vault(self, player_id="DEFAULT_PLAYER"):
+        return self.pack_facade.reset_player_vault(player_id)
 
 
 app = FastAPI(

@@ -64,7 +64,7 @@ html, body {
 .header-left-cluster {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     flex-shrink: 1;
 }
 
@@ -89,6 +89,32 @@ html, body {
 .swagger-pill:hover {
     box-shadow: 0 0 14px var(--cyan-soft);
     transform: translateY(-1px);
+}
+
+.reset-vault-btn {
+    cursor: pointer;
+    padding: 6px 11px;
+    border-radius: 6px;
+    background: rgba(24, 14, 22, 0.9);
+    border: 1px solid rgba(255, 42, 85, 0.45);
+    color: #ffadbF;
+    font-family: "Orbitron", sans-serif;
+    font-size: 0.66rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    white-space: nowrap;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.reset-vault-btn:hover {
+    border-color: var(--crimson-alert);
+    color: #ffffff;
+    box-shadow: 0 0 14px rgba(255, 42, 85, 0.42);
+    transform: translateY(-1px);
+}
+
+.reset-vault-btn:active {
+    transform: translateY(1px);
 }
 
 .status-dot {
@@ -1134,8 +1160,12 @@ html, body {
     flex-shrink: 0;
 }
 
-/* Shift bottom value bar clear of the left drawer tabs inside narrower split windows */
+/* Keep top bar and bottom value bar clear inside narrower split windows */
 @media (max-width: 1420px) {
+    .authority-tag {
+        display: none;
+    }
+
     .elevator-dock {
         width: 224px;
     }

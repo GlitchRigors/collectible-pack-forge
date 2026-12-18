@@ -216,6 +216,20 @@ class CatalogShelfRepository:
             db_connection.commit()
         return self.get_player_state(player_id)
 
+    # Clear minted vault rows and restore starting 3-pack balance and 0 pity for clean testing resets.
+    def reset_player_sandbox(self, player_id="DEFAULT_PLAYER"):
+        with open_sqlite_connection(self.db_path) as db_connection:
+            db_connection.execute(
+                "DELETE FROM account_vault WHERE player_id = ?;",
+                (player_id,),
+            )
+            db_connection.execute(
+                "UPDATE player_state SET available_packs = 3, slot6_pity_counter = 0 WHERE player_id = ?;",
+                (player_id,),
+            )
+            db_connection.commit()
+        return self.get_player_state(player_id)
+
     # Read minted CPF cards from account_vault with optional zero-branch SQL rarity and category filters.
     def load_account_vault(self, player_id="DEFAULT_PLAYER", rarity_tier=None, pool_category=None):
         with open_sqlite_connection(self.db_path) as db_connection:

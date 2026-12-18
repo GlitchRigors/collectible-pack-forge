@@ -367,6 +367,36 @@ async function openBoosterPack() {
 }
 
 
+// Spoke 5: Call POST /api/reset to clear minted vault rows and restore a fresh 3-pack baseline.
+async function resetVaultSandbox() {
+    const response = await fetch("/api/reset", { method: "POST" });
+    const resetPayload = await response.json();
+
+    FORGE_STATE.available_packs = resetPayload.available_packs;
+    FORGE_STATE.slot6_pity_counter = resetPayload.slot6_pity_counter;
+    FORGE_STATE.active_stage = "IDLE";
+    FORGE_STATE.empty_notice_flag = 0;
+    FORGE_STATE.boost_active_flag = 0;
+    FORGE_STATE.last_batch_label = "READY ON PEDESTAL";
+    FORGE_STATE.raw_pack_value = 0.0;
+    FORGE_STATE.floor_deficit_applied = 0.0;
+    FORGE_STATE.final_pack_value = 0.0;
+    FORGE_STATE.active_pack_cards = [];
+    FORGE_STATE.revealed_flags = [0, 0, 0, 0, 0, 0];
+    FORGE_STATE.active_card_index = 0;
+    FORGE_STATE.total_minted_cards = 0;
+    FORGE_STATE.filter_rarity_tier = "ALL";
+    FORGE_STATE.filter_pool_category = "ALL";
+
+    document.getElementById("filter-rarity-select").value = "ALL";
+    document.getElementById("filter-category-select").value = "ALL";
+    document.getElementById("cards-stage-grid").innerHTML = "";
+
+    renderCurrentPackDrawer();
+    await fetchFilteredVaultLedger();
+}
+
+
 // Deck Step Sub-Gears: Flip active face-down card, step to next slot, or fan out all 6 in SUMMARY mode.
 function flipCurrentDeckCard() {
     FORGE_STATE.revealed_flags[FORGE_STATE.active_card_index] = 1;
@@ -435,9 +465,10 @@ async function handleLedgerFilterChange() {
 }
 
 
-// Master Hub: Wire pedestal, 3D deck, drawer tabs, and SQLite vault filters on startup.
+// Master Hub: Wire pedestal, 3D deck, drawer tabs, vault reset, and SQLite vault filters on startup.
 function bootPackForgeHub() {
     document.getElementById("buy-pack-btn").addEventListener("click", buyPackCredits);
+    document.getElementById("reset-vault-btn").addEventListener("click", resetVaultSandbox);
     document.getElementById("open-pack-btn").addEventListener("click", openBoosterPack);
     document.getElementById("open-next-pack-btn").addEventListener("click", openBoosterPack);
     document.getElementById("deck-step-btn").addEventListener("click", stepActiveDeckCard);

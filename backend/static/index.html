@@ -7,19 +7,27 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800;900&family=Rajdhani:wght@500;600;700&family=Permanent+Marker&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css?v=3.2" />
+    <link rel="stylesheet" href="/static/styles.css?v=3.3" />
 </head>
 <body>
     <!-- Main stage wrapper: data-* attributes switch active views in CSS without JS if/else blocks -->
     <div id="forge-viewport" data-stage="IDLE" data-drawer="NONE" data-notice="0" data-boosted="0">
 
-        <!-- Top bar: Swagger shortcut, title plaque, pack counter, buy button, and Slot 6 pity meter -->
+        <!-- Top bar: Swagger shortcut, vault reset button, title plaque, pack counter, buy button, and Slot 6 pity -->
         <header class="command-header">
             <div class="header-left-cluster">
                 <a href="/docs" target="_blank" rel="noopener" class="swagger-pill" title="Open FastAPI Swagger Docs">
                     <span class="status-dot"></span>
                     <span>API /DOCS</span>
                 </a>
+                <button
+                    type="button"
+                    class="reset-vault-btn"
+                    id="reset-vault-btn"
+                    title="Clear minted vault cards and restore 3 starting packs"
+                >
+                    RESET VAULT
+                </button>
                 <div class="authority-tag">SERVER AUTHORITATIVE • $5.00 FLOOR</div>
             </div>
 
@@ -186,6 +194,6 @@
 
     </div>
 
-    <script src="/static/app.js?v=3.2"></script>
+    <script src="/static/app.js?v=3.3"></script>
 </body>
 </html>
